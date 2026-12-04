@@ -10,7 +10,6 @@ import BrandAutocomplete from "../components/BrandAutocomplete";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import useIsMobile from "../hooks/useIsMobile";
 
-const FALLBACK_BRANDS = ["Regasco", "Seagas", "Pryce"];
 const WEIGHTS = [2.7, 5, 11, 22, 50];
 const STATUSES = ["Filled Tank", "Empty Cylinder"];
 
@@ -32,40 +31,10 @@ function healthBadgeClass(indicator) {
 
 function InventoryTable({
   products,
-  onEdit,
-  onDelete,
-  onArchive,
   onView,
   isAdmin,
-  archiveMode = false,
 }) {
   const isMobile = useIsMobile();
-  const archiveEligibleIds = useMemo(() => {
-    const eligible = new Set();
-    const sorted = [...products].sort(
-      (left, right) =>
-        new Date(left.created_at || 0) - new Date(right.created_at || 0),
-    );
-
-    if (sorted.length <= 1) return eligible;
-
-    const firstPositiveStockIndex = sorted.findIndex(
-      (product) => Number(product.stock_quantity || 0) > 0,
-    );
-
-    if (firstPositiveStockIndex === -1) {
-      sorted.slice(0, sorted.length - 1).forEach((product) => {
-        eligible.add(product.product_id);
-      });
-      return eligible;
-    }
-
-    sorted.slice(0, firstPositiveStockIndex).forEach((product) => {
-      eligible.add(product.product_id);
-    });
-
-    return eligible;
-  }, [products]);
 
   if (!products.length) {
     return (
@@ -93,6 +62,10 @@ function InventoryTable({
               <span>Date Created</span>
               <span>{new Date(p.created_at).toLocaleDateString()}</span>
             </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Branch</span>
+              <span className="font-bold text-slate-700">{p.branch_name || 'Unknown Branch'}</span>
+            </div>
           </button>
         ))}
       </div>
@@ -105,24 +78,29 @@ function InventoryTable({
         <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
           <tr>
             <th className="p-3">Status</th>
+            <th className="p-3 text-center">Branch</th>
             <th className="p-3 text-center">Stock</th>
             <th className="p-3 text-center">Health Status</th>
             {isAdmin && <th className="p-3 text-center">Original Price</th>}
             <th className="p-3 text-center">Consumer Price</th>
             <th className="p-3 text-center">Retail Price</th>
             <th className="p-3 text-center">Date Created</th>
-            {isAdmin && <th className="p-3 text-center">Actions</th>}
           </tr>
         </thead>
         <tbody className="font-medium text-slate-700">
           {products.map((p) => {
-            const isArchiveEligible = archiveEligibleIds.has(p.product_id);
             return (
               <tr
                 key={p.product_id}
-                className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                onClick={() => onView?.(p)}
+                className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors cursor-pointer"
               >
                 <td className="p-3">{p.status}</td>
+                <td className="p-3 text-center">
+                  <span className="inline-flex rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
+                    {p.branch_name || 'Unknown Branch'}
+                  </span>
+                </td>
                 <td className="p-3 text-center font-black">{p.stock_quantity}</td>
                 <td className="p-3 text-center">
                   <span
@@ -145,38 +123,6 @@ function InventoryTable({
                 <td className="p-3 text-center">
                   {new Date(p.created_at).toLocaleDateString()}
                 </td>
-                {isAdmin && (
-                  <td className="p-3 text-center space-x-1">
-                    <button
-                      type="button"
-                      onClick={() => onDelete?.(p)}
-                      className="text-xs font-bold bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-2.5 py-1 rounded-lg"
-                    >
-                      Delete
-                    </button>
-                    {!archiveMode && (
-                      <>
-                        {isArchiveEligible ? (
-                          <button
-                            type="button"
-                            onClick={() => onArchive?.(p)}
-                            className="text-xs font-bold bg-indigo-100 hover:bg-indigo-600 hover:text-white px-2.5 py-1 rounded-lg"
-                          >
-                            Add to Archive
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onEdit(p)}
-                            className="text-xs font-bold bg-amber-100 hover:bg-amber-500 hover:text-white px-2.5 py-1 rounded-lg"
-                          >
-                            Edit
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </td>
-                )}
               </tr>
             );
           })}
@@ -189,10 +135,11 @@ function InventoryTable({
 
 export default function InventoryPage() {
   const { showToast } = useToast();
-  const { isAdministrator } = useAuth();
+  const { isAdministrator, branches, selectedBranchId } = useAuth();
   const [products, setProducts] = useState([]);
   const [brands, setBrands] = useState([]);
   const [brandFilter, setBrandFilter] = useState("");
+  const [branchFilter, setBranchFilter] = useState(isAdministrator ? selectedBranchId || "" : "");
   const [conditionFilter, setConditionFilter] = useState("");
   const [stockTierFilter, setStockTierFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -207,38 +154,12 @@ export default function InventoryPage() {
   const [mobileDetail, setMobileDetail] = useState(null);
   const isMobile = useIsMobile();
 
-  const archiveEligibleIds = useMemo(() => {
-    const eligible = new Set();
-    const sorted = [...products].sort(
-      (left, right) =>
-        new Date(left.created_at || 0) - new Date(right.created_at || 0),
-    );
-
-    if (sorted.length <= 1) return eligible;
-
-    const firstPositiveStockIndex = sorted.findIndex(
-      (product) => Number(product.stock_quantity || 0) > 0,
-    );
-
-    if (firstPositiveStockIndex === -1) {
-      sorted.slice(0, sorted.length - 1).forEach((product) => {
-        eligible.add(product.product_id);
-      });
-      return eligible;
-    }
-
-    sorted.slice(0, firstPositiveStockIndex).forEach((product) => {
-      eligible.add(product.product_id);
-    });
-
-    return eligible;
-  }, [products]);
-
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const params = {};
       if (brandFilter) params.brand = brandFilter;
+      if (branchFilter) params.branchId = branchFilter;
       if (conditionFilter) params.condition = conditionFilter;
       if (stockTierFilter) params.stockTier = stockTierFilter;
       if (showArchived) params.includeArchived = "true";
@@ -257,7 +178,7 @@ export default function InventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [brandFilter, conditionFilter, stockTierFilter, showArchived, showToast]);
+  }, [brandFilter, branchFilter, conditionFilter, stockTierFilter, showArchived, showToast]);
 
   useEffect(() => {
     loadData();
@@ -288,12 +209,12 @@ export default function InventoryPage() {
   }, [products, brands]);
 
   const openProductDetails = (product) => {
-    const isArchiveEligible = archiveEligibleIds?.has?.(product.product_id);
     setMobileDetail({
       title: "Inventory Details",
       details: [
+        { label: "Brand", value: product.brand || "-" },
         { label: "Status", value: product.status },
-        { label: "Brand", value: product.brand },
+        { label: "Branch", value: product.branch_name || 'Unknown Branch' },
         { label: "Weight", value: `${product.weight_class}kg` },
         { label: "Health", value: product.health_indicator },
         { label: "Stock", value: product.stock_quantity },
@@ -314,31 +235,16 @@ export default function InventoryPage() {
           >
             Delete
           </button>
-          {!showArchived && (
-            isArchiveEligible ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileDetail(null);
-                  setArchiveTarget(product);
-                }}
-                className="rounded-lg bg-indigo-100 px-3 py-2 text-xs font-bold text-indigo-700"
-              >
-                Add to Archive
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileDetail(null);
-                  setEditProduct(product);
-                }}
-                className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-700"
-              >
-                Edit
-              </button>
-            )
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDetail(null);
+              setEditProduct(product);
+            }}
+            className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-700"
+          >
+            Edit
+          </button>
         </>
       ) : null,
     });
@@ -477,12 +383,8 @@ export default function InventoryPage() {
             <div className="p-2 sm:p-3">
               <InventoryTable
                 products={visibleProducts}
-                onEdit={setEditProduct}
-                onDelete={setDeleteTarget}
-                onArchive={setArchiveTarget}
                 onView={openProductDetails}
                 isAdmin={isAdministrator}
-                archiveMode={showArchived}
               />
             </div>
           </div>
@@ -514,7 +416,7 @@ export default function InventoryPage() {
           </h2>
           <p className="text-xs text-slate-400">All filters work together</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className={`grid grid-cols-1 ${isAdministrator ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
           <div>
             <label
               htmlFor="brand-filter"
@@ -536,6 +438,29 @@ export default function InventoryPage() {
               ))}
             </select>
           </div>
+          {isAdministrator && (
+            <div>
+              <label
+                htmlFor="branch-filter"
+                className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
+              >
+                Branch
+              </label>
+              <select
+                id="branch-filter"
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+              >
+                <option value="">All Branches</option>
+                {branches.map((branch) => (
+                  <option key={branch.branch_id} value={branch.branch_id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label
               htmlFor="condition-filter"

@@ -17,6 +17,9 @@ export async function createExpense({ expenses, amount, date, branchId }) {
   if (amount == null || Number(amount) < 0) {
     throw new AppError("Amount must be a non-negative number", 400);
   }
+  if (!branchId) {
+    throw new AppError("Select a specific branch before adding an expense", 400);
+  }
 
   const expenseDate = date || getManilaTodayISO();
 

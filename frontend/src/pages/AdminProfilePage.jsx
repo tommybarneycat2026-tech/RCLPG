@@ -7,6 +7,7 @@ import ResponsiveDetailModal from '../components/ResponsiveDetailModal';
 import PasswordField, { MaskedPasswordField, ProfileField } from '../components/PasswordField';
 import ViewUserModal from '../components/ViewUserModal';
 import AddMemberModal from '../components/AddMemberModal';
+import BranchesPage from './BranchesPage';
 import useIsMobile from '../hooks/useIsMobile';
 import { isAdministratorRole } from '../utils/roles';
 import { formatRoleLabel } from '../utils/roles';
@@ -377,6 +378,11 @@ export default function AdminProfilePage() {
             </table>
           </div>
         )}
+      </section>
+
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+        <h2 className="text-lg font-black text-slate-900 mb-4">Branches</h2>
+        <BranchesPage embedded />
       </section>
 
       {mobileDetail && (

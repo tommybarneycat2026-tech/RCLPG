@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Autocomplete } from "@mantine/core";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import Modal from "./Modal";
 import { todayISO } from "../utils/dates";
 
@@ -23,12 +24,14 @@ export default function RecordExpenseModal({
   editingExpense = null,
 }) {
   const { showToast } = useToast();
+  const { isAdministrator, branches, selectedBranchId } = useAuth();
   const isEditing = Boolean(editingExpense);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [expense, setExpense] = useState("");
   const [amount, setAmount] = useState("");
   const [confirmData, setConfirmData] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [branchId, setBranchId] = useState(selectedBranchId || "");
   const expenseDate = useMemo(
     () => (isEditing ? editingExpense.date : todayISO()),
     [open, isEditing, editingExpense],
@@ -38,6 +41,7 @@ export default function RecordExpenseModal({
     if (!open) return;
     setExpense(editingExpense?.expenses || "");
     setAmount(editingExpense ? String(editingExpense.amount) : "");
+    setBranchId(selectedBranchId || "");
     setConfirmData(null);
     api
       .getExpenseCategories()
@@ -45,7 +49,7 @@ export default function RecordExpenseModal({
         setCategories(res.data?.length ? res.data : DEFAULT_CATEGORIES),
       )
       .catch(() => setCategories(DEFAULT_CATEGORIES));
-  }, [open, editingExpense]);
+  }, [open, editingExpense, selectedBranchId]);
 
   const handleReview = (e) => {
     e.preventDefault();
@@ -68,11 +72,16 @@ export default function RecordExpenseModal({
       );
       return;
     }
+    if (!isEditing && isAdministrator && !branchId) {
+      showToast("Validation Error", "Please select a branch.", "error");
+      return;
+    }
 
     setConfirmData({
       expenses: trimmed,
       amount: parsedAmount,
       date: expenseDate,
+      ...(!isEditing && { branchId }),
     });
   };
 
@@ -166,6 +175,31 @@ export default function RecordExpenseModal({
             />
           </div>
 
+          {!isEditing && isAdministrator && (
+            <div>
+              <label
+                htmlFor="expense-branch"
+                className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
+              >
+                Branch
+              </label>
+              <select
+                id="expense-branch"
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
+                required
+              >
+                <option value="">Select Branch</option>
+                {branches.map((branch) => (
+                  <option key={branch.branch_id} value={branch.branch_id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -223,6 +257,16 @@ export default function RecordExpenseModal({
               <dt className="text-slate-500">Date</dt>
               <dd>{formatDisplayDate(confirmData.date)}</dd>
             </div>
+            {!isEditing && (
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Branch</dt>
+                <dd className="font-semibold">
+                  {branches.find(
+                    (branch) => branch.branch_id === confirmData.branchId,
+                  )?.name || "Selected Branch"}
+                </dd>
+              </div>
+            )}
           </dl>
         </Modal>
       )}

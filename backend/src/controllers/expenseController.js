@@ -2,6 +2,7 @@ import { body, param, query as q } from "express-validator";
 import * as expenseService from "../services/expenseService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { broadcastRealtime } from "../utils/realtime.js";
+import { isAdministratorRole } from "../utils/roles.js";
 
 export const listExpenses = [
   q("todayOnly").optional().isIn(["true", "false"]),
@@ -33,12 +34,15 @@ export const createExpense = [
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
   body("date").optional().isISO8601().withMessage("Invalid date format"),
+  body("branchId").optional().isUUID().withMessage("Invalid branch id"),
   asyncHandler(async (req, res) => {
     const expense = await expenseService.createExpense({
       expenses: req.body.expenses,
       amount: req.body.amount,
       date: req.body.date,
-      branchId: req.user?.branchId || null,
+      branchId: isAdministratorRole(req.admin?.role)
+        ? (req.body.branchId || null)
+        : (req.user?.branchId || null),
     });
     broadcastRealtime("expenses:changed", { action: "created", expense });
     res.status(201).json({ success: true, data: expense });
@@ -57,6 +61,7 @@ export const updateExpense = [
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
   body("date").optional().isISO8601().withMessage("Invalid date format"),
+  body("branchId").optional().isUUID().withMessage("Invalid branch id"),
   asyncHandler(async (req, res) => {
     const expense = await expenseService.updateExpense(req.params.expensesId, {
       expenses: req.body.expenses,

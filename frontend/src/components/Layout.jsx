@@ -66,11 +66,6 @@ export default function Layout({ children }) {
                     Admin Profile
                   </NavLink>
                 )}
-                {isAdministrator && (
-                  <NavLink to="/branches" className={navClass}>
-                    Branches
-                  </NavLink>
-                )}
               </nav>
 
               <div className="hidden xl:flex items-center space-x-2">
@@ -183,15 +178,6 @@ export default function Layout({ children }) {
                   onClick={() => setMobileOpen(false)}
                 >
                   Admin Profile
-                </Link>
-              )}
-              {isAdministrator && (
-                <Link
-                  to="/branches"
-                  className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  Branches
                 </Link>
               )}
               {!isAdministrator && (

@@ -9,7 +9,6 @@ import InventoryPage from './pages/InventoryPage';
 import SalesLogPage from './pages/SalesLogPage';
 import CreditLogsPage from './pages/CreditLogsPage';
 import AdminProfilePage from './pages/AdminProfilePage';
-import BranchesPage from './pages/BranchesPage';
 import RCLPGLogo from '../RCLPG_Logo.jpg';
 
 export default function App() {
@@ -24,7 +23,6 @@ export default function App() {
               <Route path="/inventory" element={<InventoryPage />} />
               <Route path="/sales-log" element={<SalesLogPage />} />
               <Route path="/credit-logs" element={<CreditLogsPage />} />
-              <Route path="/branches" element={<BranchesPage />} />
               <Route element={<AdminRoute />}>
                 <Route path="/admin/profile" element={<AdminProfilePage />} />
               </Route>

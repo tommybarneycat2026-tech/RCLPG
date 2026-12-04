@@ -12,7 +12,11 @@ export const listProducts = [
   q("stockTier").optional({ values: "falsy" }).isIn(["out", "low", "good"]),
   q("includeArchived").optional().isIn(["true", "false"]),
   q("allInstances").optional().isIn(["true", "false"]),
+  q("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
+    const isAdmin = isAdministratorRole(req.admin?.role);
+    const requestedBranchId = isAdmin && req.query.branchId ? req.query.branchId : null;
+    const branchId = requestedBranchId || (!isAdmin ? req.user?.branchId || null : null);
     const products = await productService.listProducts({
       search: req.query.search || "",
       brand: req.query.brand || "",
@@ -20,12 +24,11 @@ export const listProducts = [
       stockTier: req.query.stockTier || "",
       includeArchived: req.query.includeArchived === "true",
       showAllInstances: req.query.allInstances === "true",
-      branchId: req.user?.branchId || null,
+      branchId,
     });
 
     // Initial (acquisition) price is sensitive cost data — only admins may
     // view it. Staff receive every other product field unchanged.
-    const isAdmin = isAdministratorRole(req.admin?.role);
     const data = isAdmin
       ? products
       : products.map(({ initial_price, ...rest }) => rest);

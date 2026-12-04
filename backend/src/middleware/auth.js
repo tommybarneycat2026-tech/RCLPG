@@ -25,7 +25,9 @@ export function authenticate(req, res, next) {
     // Staff selections are ignored and always forced to their assigned branch.
     const clientBranchId = req.headers['x-branch-id'];
     req.user.branchId = isAdministratorRole(payload.role)
-      ? (clientBranchId && clientBranchId !== 'all' ? String(clientBranchId) : null)
+      ? (clientBranchId && clientBranchId !== 'all'
+          ? String(clientBranchId)
+          : (payload.branchId || payload.branch_id || null))
       : (payload.branchId || payload.branch_id || null);
     if (!isAdministratorRole(payload.role) && req.user.branchId == null) {
       return next(new AppError('No branch assigned to this staff account', 403));

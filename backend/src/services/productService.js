@@ -106,11 +106,13 @@ export async function listProducts({
   if (branchId) params.push(branchId);
 
   const result = await query(
-    `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity,
-            bi.health_indicator, bi.regular_retail, bi.wholesale_price, bi.initial_price,
+    `SELECT p.product_id, p.brand, p.weight_class, bi.branch_id, br.name AS branch_name,
+            bi.status, bi.stock_quantity, bi.health_indicator,
+            bi.regular_retail, bi.wholesale_price, bi.initial_price,
             bi.is_archived, bi.archived_at, p.created_at, bi.updated_at
      FROM lpg_products p
      JOIN branch_inventory bi ON bi.product_id = p.product_id
+     JOIN branches br ON br.branch_id = bi.branch_id
      WHERE ($1 = '' OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2)
        ${brandClause.replace('brand', 'p.brand')}
        ${conditionClause.replaceAll('status', 'bi.status')}
@@ -154,11 +156,14 @@ export async function listProducts({
 export async function getProductById(productId, client = null, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
   const result = branchId
-    ? await runner(`SELECT p.*, bi.status, bi.stock_quantity, bi.health_indicator,
+    ? await runner(`SELECT p.*, bi.branch_id, br.name AS branch_name,
+                           bi.status, bi.stock_quantity, bi.health_indicator,
                            bi.regular_retail, bi.wholesale_price, bi.initial_price,
                            bi.is_archived, bi.archived_at, bi.updated_at
-                    FROM lpg_products p JOIN branch_inventory bi
+                    FROM lpg_products p
+                    JOIN branch_inventory bi
                       ON bi.product_id=p.product_id AND bi.branch_id=$2
+                    JOIN branches br ON br.branch_id = bi.branch_id
                     WHERE p.product_id=$1`, [productId, branchId])
     : await runner(`SELECT p.* FROM lpg_products p WHERE p.product_id=$1`, [productId]);
   return result.rows[0] || null;
