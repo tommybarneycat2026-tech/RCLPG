@@ -228,6 +228,8 @@ export async function getCreditRegister(branchId = null) {
        sr.sale_quantity,
        sr.price_type,
        sr.date_created,
+       sr.branch_id,
+       b.name AS branch_name,
        c.customer_id,
        c.name AS customer_name,
        c.phone_number,
@@ -255,6 +257,7 @@ export async function getCreditRegister(branchId = null) {
        FROM credit_history
        GROUP BY sales_id
      ) pay ON pay.sales_id = sr.sale_id
+     JOIN branches b ON b.branch_id = sr.branch_id
      WHERE sr.status IN ('Active', 'Finished')
        ${branchId ? 'AND sr.branch_id = $1' : ''}`,
     branchId ? [branchId] : [],
@@ -279,11 +282,14 @@ export async function getCreditSummary(saleId, branchId = null) {
        c.phone_number,
        p.brand,
        p.weight_class,
-       bi.status AS product_status
+       bi.status AS product_status,
+       sr.branch_id,
+       b.name AS branch_name
      FROM sales_records sr
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+     LEFT JOIN branches b ON b.branch_id = sr.branch_id
      WHERE sr.sale_id = $1
        ${branchId ? 'AND sr.branch_id = $2' : ''}`,
     branchId ? [saleId, branchId] : [saleId]
@@ -298,6 +304,8 @@ export async function getCreditSummary(saleId, branchId = null) {
 
   return {
     sale_id: sale.sale_id,
+    branch_id: sale.branch_id,
+    branch_name: sale.branch_name,
     customer_name: sale.customer_name,
     phone_number: sale.phone_number,
     product_details: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}`,

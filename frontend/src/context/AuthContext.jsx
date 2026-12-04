@@ -130,7 +130,7 @@ export function AuthProvider({ children }) {
       selectedBranchId,
       switchBranch,
     }),
-    [admin, loading]
+    [admin, loading, branches, selectedBranchId]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

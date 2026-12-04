@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, formatCurrency } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from '../components/LoadingSpinner';
 import Modal from '../components/Modal';
 import ResponsiveDetailModal from '../components/ResponsiveDetailModal';
@@ -25,6 +26,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
   const [amountToPay, setAmountToPay] = useState('');
   const [confirmSettlement, setConfirmSettlement] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [isManaging, setIsManaging] = useState(!readOnly);
 
   const loadSummary = useCallback(async () => {
     try {
@@ -84,16 +86,32 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
     }
   };
 
-  const title = readOnly ? 'View Credit' : 'Manage Credit';
+  const title = isManaging ? 'Manage Credit' : 'View Credit';
 
   return (
     <>
-      <Modal title={title} onClose={onClose} size="lg">
+      <Modal
+        title={title}
+        onClose={onClose}
+        size="lg"
+        footer={
+          !loading && summary && !isManaging && summary.remaining_credit > 0 ? (
+            <button
+              type="button"
+              onClick={() => setIsManaging(true)}
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700"
+            >
+              Manage Credit
+            </button>
+          ) : null
+        }
+      >
         {loading || !summary ? (
           <p className="text-sm text-slate-500 text-center py-6">Loading...</p>
         ) : (
           <div className="space-y-4">
             <dl className="text-sm space-y-2 bg-slate-50 p-4 rounded-xl">
+              <div className="flex justify-between"><dt className="text-slate-500">Branch</dt><dd className="font-semibold">{summary.branch_name || '-'}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Customer Name</dt><dd className="font-semibold">{summary.customer_name}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Phone Number</dt><dd>{summary.phone_number || '-'}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Invoice Reference</dt><dd className="font-mono text-xs">{summary.sale_id}</dd></div>
@@ -128,7 +146,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
               </div>
             </div>
 
-            {!readOnly && summary.remaining_credit > 0 && (
+            {isManaging && summary.remaining_credit > 0 && (
               <div className="space-y-3 border-t pt-4">
                 <div>
                   <label htmlFor="amount-to-pay" className="block text-xs font-bold uppercase text-slate-500 mb-1">Amount To Pay Now</label>
@@ -184,6 +202,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
 
 export default function CreditLogsPage() {
   const { showToast } = useToast();
+  const { isAdministrator, branches } = useAuth();
   const [credits, setCredits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -195,11 +214,13 @@ export default function CreditLogsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('');
   const [weightClassFilter, setWeightClassFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
   const pageSize = 10;
   const [activeModal, setActiveModal] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const isMobile = useIsMobile();
+  const { user } = useAuth();
 
   const loadData = useCallback(async () => {
     try {
@@ -256,10 +277,12 @@ export default function CreditLogsPage() {
 
       const matchesBrand = !brandFilter || String(row.brand || '').toLowerCase() === brandFilter.toLowerCase();
       const matchesWeight = !weightClassFilter || String(row.weight_class || '') === String(weightClassFilter);
+      const matchesBranch = !branchFilter
+        || String(row.branch_id || '') === String(branchFilter);
 
-      return matchesSearch && matchesCustomer && matchesStatus && matchesDate && matchesBrand && matchesWeight;
+      return matchesSearch && matchesCustomer && matchesStatus && matchesDate && matchesBrand && matchesWeight && matchesBranch;
     });
-  }, [credits, customerFilterInput, dateFilter, searchTermInput, statusFilter, brandFilter, weightClassFilter]);
+  }, [credits, customerFilterInput, dateFilter, searchTermInput, statusFilter, brandFilter, weightClassFilter, branchFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredCredits.length / pageSize));
   const pagedCredits = filteredCredits.slice((page - 1) * pageSize, page * pageSize);
@@ -272,15 +295,17 @@ export default function CreditLogsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [customerFilter, dateFilter, searchTerm, statusFilter, brandFilter, weightClassFilter]);
+  }, [customerFilter, dateFilter, searchTerm, statusFilter, brandFilter, weightClassFilter, branchFilter]);
 
   const brandOptions = [...new Set(credits.map((row) => row.brand).filter(Boolean))];
   const weightOptions = [...new Set(credits.map((row) => String(row.weight_class)).filter(Boolean))];
+  const branchOptions = [...new Set(credits.map((row) => row.branch).filter(Boolean))];
 
   const openCreditDetails = (row) => {
     setMobileDetail({
       title: 'Credit Details',
       details: [
+        { label: 'Branch', value: row.branch_name || '-' },
         { label: 'Customer Name', value: row.customer_name },
         { label: 'Phone Number', value: row.phone_number || '-' },
         { label: 'Product Details', value: row.product_details },
@@ -294,7 +319,7 @@ export default function CreditLogsPage() {
           type="button"
           onClick={() => {
             setMobileDetail(null);
-            setActiveModal({ saleId: row.sale_id, readOnly: row.remaining_credit <= 0 });
+            setActiveModal({ saleId: row.sale_id, readOnly: true });
           }}
           className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white"
         >
@@ -391,6 +416,21 @@ export default function CreditLogsPage() {
             </label>
           </>
         )}
+        {isAdministrator && (
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <span className="mb-1 block">Branch</span>
+            <select
+              value={branchFilter}
+              onChange={(e) => setBranchFilter(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+            >
+              <option value="">All Branches</option>
+              {branches.map((branch) => (
+                <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {isMobile ? (
@@ -420,6 +460,7 @@ export default function CreditLogsPage() {
           <table className="w-full min-w-[900px] text-left text-xs sm:text-sm whitespace-nowrap">
             <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
               <tr>
+                <th className="p-3">Branch</th>
                 <th className="p-3">Customer Name</th>
                 <th className="p-3">Number</th>
                 <th className="p-3">Product Details</th>
@@ -427,15 +468,16 @@ export default function CreditLogsPage() {
                 <th className="p-3 text-center">Total Paid</th>
                 <th className="p-3 text-center">Remaining Credit</th>
                 <th className="p-3 text-center">Credit Status</th>
-                <th className="p-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="font-medium text-slate-600">
               {pagedCredits.map((row) => (
                 <tr
                   key={row.sale_id}
-                  className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                  className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors cursor-pointer"
+                  onClick={() => setActiveModal({ saleId: row.sale_id, readOnly: true })}
                 >
+                  <td className="p-3 font-bold text-slate-800">{row.branch_name || '-'}</td>
                   <td className="p-3 font-bold text-slate-800">{row.customer_name}</td>
                   <td className="p-3 font-mono text-xs">{row.phone_number || '-'}</td>
                   <td className="p-3">{row.product_details}</td>
@@ -443,25 +485,6 @@ export default function CreditLogsPage() {
                   <td className="p-3 text-center text-emerald-600 font-bold">{formatCurrency(row.total_paid)}</td>
                   <td className="p-3 text-center text-red-600 font-extrabold">{formatCurrency(row.remaining_credit)}</td>
                   <td className="p-3 text-center"><CreditStatusBadge status={row.credit_status} /></td>
-                  <td className="p-3 text-center">
-                    {row.remaining_credit > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setActiveModal({ saleId: row.sale_id, readOnly: false })}
-                        className="text-xs font-bold bg-red-600 text-white hover:bg-red-700 px-2.5 py-1 rounded-lg"
-                      >
-                        Manage Credit
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setActiveModal({ saleId: row.sale_id, readOnly: true })}
-                        className="text-xs font-bold bg-slate-100 hover:bg-slate-800 hover:text-white px-2.5 py-1 rounded-lg"
-                      >
-                        View Credit
-                      </button>
-                    )}
-                  </td>
                 </tr>
               ))}
               {filteredCredits.length === 0 && (
