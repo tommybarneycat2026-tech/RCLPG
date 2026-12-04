@@ -14,6 +14,22 @@ export function authenticate(req, res, next) {
   try {
     const payload = jwt.verify(token, env.jwtSecret);
     req.admin = payload;
+    req.user = {
+      ...payload,
+      adminId: payload.adminId,
+      role: payload.role,
+      branch_id: payload.branchId || payload.branch_id || null,
+    };
+
+    // Owner/super-admin selection is supplied by the frontend in X-Branch-Id.
+    // Staff selections are ignored and always forced to their assigned branch.
+    const clientBranchId = req.headers['x-branch-id'];
+    req.user.branchId = isAdministratorRole(payload.role)
+      ? (clientBranchId && clientBranchId !== 'all' ? String(clientBranchId) : null)
+      : (payload.branchId || payload.branch_id || null);
+    if (!isAdministratorRole(payload.role) && req.user.branchId == null) {
+      return next(new AppError('No branch assigned to this staff account', 403));
+    }
     next();
   } catch {
     next(new AppError('Invalid or expired session. Please log in again.', 401));
@@ -27,6 +43,13 @@ export function requireAdministrator(req, _res, next) {
   next();
 }
 
+export function requireOwner(req, _res, next) {
+  if (!isAdministratorRole(req.admin?.role)) {
+    return next(new AppError('Owner access required', 403));
+  }
+  next();
+}
+
 export function signToken(admin) {
   const expiresAt = getMidnightExpirySeconds();
   return jwt.sign(
@@ -35,6 +58,7 @@ export function signToken(admin) {
       username: admin.username,
       name: admin.name,
       role: admin.role,
+      branchId: admin.branch_id || null,
       exp: expiresAt,
     },
     env.jwtSecret

@@ -18,6 +18,7 @@ export const listExpenses = [
       endDate: req.query.endDate || "",
       page: Number(req.query.page) || 1,
       limit: Number(req.query.limit) || 10,
+      branchId: req.user?.branchId || null,
     });
     res.json({ success: true, ...result });
   }),
@@ -37,6 +38,7 @@ export const createExpense = [
       expenses: req.body.expenses,
       amount: req.body.amount,
       date: req.body.date,
+      branchId: req.user?.branchId || null,
     });
     broadcastRealtime("expenses:changed", { action: "created", expense });
     res.status(201).json({ success: true, data: expense });

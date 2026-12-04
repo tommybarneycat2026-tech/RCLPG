@@ -9,7 +9,7 @@ import { SQL_TODAY, getManilaTodayISO } from "../utils/timezone.js";
 
 export { DEFAULT_EXPENSE_CATEGORIES };
 
-export async function createExpense({ expenses, amount, date }) {
+export async function createExpense({ expenses, amount, date, branchId }) {
   const trimmed = expenses?.trim();
   if (!trimmed) {
     throw new AppError("Expense category is required", 400);
@@ -21,10 +21,10 @@ export async function createExpense({ expenses, amount, date }) {
   const expenseDate = date || getManilaTodayISO();
 
   const result = await query(
-    `INSERT INTO expenses (expenses, amount, date)
-     VALUES ($1, $2, $3)
-     RETURNING expenses_id, expenses, amount, date`,
-    [trimmed, Number(amount).toFixed(2), expenseDate],
+    `INSERT INTO expenses (expenses, amount, date, branch_id)
+     VALUES ($1, $2, $3, $4)
+     RETURNING expenses_id, expenses, amount, date, branch_id`,
+    [trimmed, Number(amount).toFixed(2), expenseDate, branchId],
   );
 
   return result.rows[0];
@@ -83,10 +83,12 @@ export async function listExpenses({
   endDate = "",
   page = 1,
   limit = 10,
+  branchId = null,
 } = {}) {
   const offset = (page - 1) * limit;
   const params = [];
   let dateClause = "";
+  let branchClause = "";
 
   if (todayOnly) {
     dateClause = `WHERE e.date = ${SQL_TODAY}`;
@@ -103,15 +105,17 @@ export async function listExpenses({
     }
   }
 
+  branchClause = branchId ? ` AND e.branch_id = $${params.length + 1}` : '';
+  if (branchId) params.push(branchId);
   const countResult = await query(
-    `SELECT COUNT(*)::int AS total FROM expenses e ${dateClause}`,
+    `SELECT COUNT(*)::int AS total FROM expenses e ${dateClause}${branchClause}`,
     params,
   );
 
   const dataResult = await query(
     `SELECT e.expenses_id, e.expenses, e.amount, e.date
      FROM expenses e
-     ${dateClause}
+     ${dateClause}${branchClause}
      ORDER BY e.date DESC, e.expenses_id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset],
@@ -132,6 +136,7 @@ export async function getTotalExpenses({
   quickFilter = "month",
   startDate,
   endDate,
+  branchId = null,
 } = {}) {
   const { where, params } = buildReportDateFilter(
     quickFilter,
@@ -139,11 +144,14 @@ export async function getTotalExpenses({
     endDate,
     "e.date",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
   const result = await query(
     `SELECT COALESCE(SUM(e.amount), 0)::numeric AS total_expenses
      FROM expenses e
-     WHERE 1=1 ${where}`,
-    params,
+     WHERE 1=1 ${where} ${branchClause}`,
+    queryParams,
   );
   return Number(result.rows[0].total_expenses);
 }
@@ -152,6 +160,7 @@ export async function getDailyExpenseTotals({
   quickFilter = "month",
   startDate,
   endDate,
+  branchId = null,
 } = {}) {
   const { where, params } = buildReportDateFilter(
     quickFilter,
@@ -159,13 +168,16 @@ export async function getDailyExpenseTotals({
     endDate,
     "e.date",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
   const result = await query(
     `SELECT e.date, COALESCE(SUM(e.amount), 0)::numeric AS total_expenses
      FROM expenses e
-     WHERE 1=1 ${where}
+     WHERE 1=1 ${where} ${branchClause}
      GROUP BY e.date
      ORDER BY e.date ASC`,
-    params,
+    queryParams,
   );
   return result.rows.map((row) => ({
     date: row.date,
@@ -173,18 +185,21 @@ export async function getDailyExpenseTotals({
   }));
 }
 
-export async function getTotalExpensesForExport(period, startDate, endDate) {
+export async function getTotalExpensesForExport(period, startDate, endDate, branchId = null) {
   const { where, params } = buildExportDateFilter(
     period,
     startDate,
     endDate,
     "e.date",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
   const result = await query(
     `SELECT COALESCE(SUM(e.amount), 0)::numeric AS total_expenses
      FROM expenses e
-     WHERE 1=1 ${where}`,
-    params,
+     WHERE 1=1 ${where} ${branchClause}`,
+    queryParams,
   );
   return Number(result.rows[0].total_expenses);
 }
@@ -193,6 +208,7 @@ export async function getDailyExpenseTotalsForExport(
   period,
   startDate,
   endDate,
+  branchId = null,
 ) {
   const { where, params } = buildExportDateFilter(
     period,
@@ -200,13 +216,16 @@ export async function getDailyExpenseTotalsForExport(
     endDate,
     "e.date",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
   const result = await query(
     `SELECT e.date, COALESCE(SUM(e.amount), 0)::numeric AS total_expenses
      FROM expenses e
-     WHERE 1=1 ${where}
+     WHERE 1=1 ${where} ${branchClause}
      GROUP BY e.date
      ORDER BY e.date ASC`,
-    params,
+    queryParams,
   );
   return result.rows.map((row) => ({
     date: row.date,
@@ -214,20 +233,23 @@ export async function getDailyExpenseTotalsForExport(
   }));
 }
 
-export async function getExpensesForExport(period, startDate, endDate) {
+export async function getExpensesForExport(period, startDate, endDate, branchId = null) {
   const { where, params } = buildExportDateFilter(
     period,
     startDate,
     endDate,
     "e.date",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
 
   const result = await query(
     `SELECT e.expenses_id, e.expenses, e.amount, e.date
      FROM expenses e
-     WHERE 1=1 ${where}
+     WHERE 1=1 ${where} ${branchClause}
      ORDER BY e.date DESC, e.expenses_id DESC`,
-    params,
+    queryParams,
   );
 
   return result.rows.map((row) => ({

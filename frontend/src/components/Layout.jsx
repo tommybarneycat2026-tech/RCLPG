@@ -12,7 +12,8 @@ const navClass = ({ isActive }) =>
   }`;
 
 export default function Layout({ children }) {
-  const { logout, admin, isAdministrator } = useAuth();
+  const { logout, admin, isAdministrator, branches, selectedBranchId, switchBranch } = useAuth();
+  const currentBranch = branches.find((branch) => branch.branch_id === (admin?.branchId || selectedBranchId));
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -41,7 +42,7 @@ export default function Layout({ children }) {
                   RCLPG Portal
                 </span>
                 <span className="text-[11px] text-red-600 font-bold tracking-wider uppercase mt-1.5 block">
-                  Management Hub
+                  {currentBranch?.name || (admin?.branchId ? 'Assigned Branch' : 'All Branches')}
                 </span>
               </div>
             </div>
@@ -63,6 +64,11 @@ export default function Layout({ children }) {
                 {isAdministrator && (
                   <NavLink to="/admin/profile" className={navClass}>
                     Admin Profile
+                  </NavLink>
+                )}
+                {isAdministrator && (
+                  <NavLink to="/branches" className={navClass}>
+                    Branches
                   </NavLink>
                 )}
               </nav>
@@ -177,6 +183,15 @@ export default function Layout({ children }) {
                   onClick={() => setMobileOpen(false)}
                 >
                   Admin Profile
+                </Link>
+              )}
+              {isAdministrator && (
+                <Link
+                  to="/branches"
+                  className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  Branches
                 </Link>
               )}
               {!isAdministrator && (

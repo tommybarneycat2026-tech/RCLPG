@@ -6,12 +6,13 @@ import { AppError } from '../middleware/errorHandler.js';
 // instead of leaving stale brands behind after the last product is deleted.
 export async function listBrands() {
   const result = await query(`
-    SELECT DISTINCT brand AS name
-    FROM lpg_products
-    WHERE is_archived = FALSE
-      AND brand IS NOT NULL
-      AND TRIM(brand) <> ''
-    ORDER BY brand ASC
+    SELECT DISTINCT p.brand AS name
+    FROM lpg_products p
+    JOIN branch_inventory bi ON bi.product_id = p.product_id
+    WHERE bi.is_archived = FALSE
+      AND p.brand IS NOT NULL
+      AND TRIM(p.brand) <> ''
+    ORDER BY p.brand ASC
   `);
   return result.rows.map((row) => row.name);
 }

@@ -72,6 +72,9 @@ async function request(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const selectedBranchId = localStorage.getItem('rclpg_selected_branch_id');
+  if (selectedBranchId) headers['X-Branch-Id'] = selectedBranchId;
+
   const response = await fetchWithTimeout(
     `${API_URL}${path}`,
     { ...options, headers },
@@ -281,6 +284,10 @@ export const api = {
     const filename = match?.[1] || `RCLPG_Expense_Log_${Date.now()}.pdf`;
     return { blob, filename };
   },
+  getBranches: () => request("/branches"),
+  createBranch: (body) => request("/branches", { method: "POST", body: JSON.stringify(body) }),
+  updateBranch: (branchId, body) => request(`/branches/${branchId}`, { method: "PUT", body: JSON.stringify(body) }),
+  deactivateBranch: (branchId) => request(`/branches/${branchId}/deactivate`, { method: "PATCH" }),
 };
 
 export function saveSession({ token, expiresAt, admin }) {

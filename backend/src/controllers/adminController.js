@@ -50,6 +50,7 @@ export const updateOwnProfile = [
   emailValidation,
   body('phoneNumber').optional().isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
   asyncHandler(async (req, res) => {
     const updated = await adminService.updateOwnProfile(req.admin.adminId, req.admin.role, {
       name: req.body.name,
@@ -57,6 +58,7 @@ export const updateOwnProfile = [
       email: req.body.email,
       phoneNumber: req.body.phoneNumber,
       password: req.body.password,
+      branchId: req.body.branchId,
     });
     broadcastRealtime('auth:updated', { action: 'profile-updated', adminId: req.admin.adminId, admin: updated });
     broadcastRealtime('admin:changed', { action: 'updated', admin: updated });
@@ -71,6 +73,7 @@ export const updateUser = [
   emailValidation,
   body('phoneNumber').optional().isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
   asyncHandler(async (req, res) => {
     const updated = await adminService.updateAdminById(req.params.adminId, {
       name: req.body.name,
@@ -78,6 +81,7 @@ export const updateUser = [
       email: req.body.email,
       phoneNumber: req.body.phoneNumber,
       password: req.body.password,
+      branchId: req.body.branchId,
     });
     broadcastRealtime('auth:updated', { action: 'profile-updated', adminId: req.params.adminId, admin: updated });
     broadcastRealtime('admin:changed', { action: 'updated', admin: updated });
@@ -110,6 +114,7 @@ export const createUser = [
   body('email').trim().isEmail().withMessage('A valid email address is required').normalizeEmail(),
   body('role').trim().notEmpty().withMessage('Role is required'),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
   asyncHandler(async (req, res) => {
     const created = await adminService.createAdmin({
       name: req.body.name,
@@ -118,6 +123,7 @@ export const createUser = [
       phoneNumber: req.body.phoneNumber,
       role: req.body.role,
       password: req.body.password,
+      branchId: req.body.branchId,
     });
     broadcastRealtime('admin:changed', { action: 'created', admin: created });
     res.status(201).json({ success: true, data: created, message: 'User created' });

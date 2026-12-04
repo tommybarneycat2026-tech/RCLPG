@@ -13,6 +13,7 @@ function mapAuthAdmin(admin) {
     email: admin.email || '',
     phoneNumber: admin.phone_number || '',
     role: admin.role,
+    branchId: admin.branch_id || null,
   };
 }
 

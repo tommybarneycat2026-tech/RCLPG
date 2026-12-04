@@ -5,7 +5,7 @@ import { normalizeUsername } from '../utils/username.js';
 import { isAdministratorRole } from '../utils/roles.js';
 
 const ADMIN_SELECT = `
-  admin_id, name, username, email, phone_number, role, status, created_at
+  admin_id, name, username, email, phone_number, role, status, branch_id, created_at
 `;
 
 export function mapAdmin(row) {
@@ -18,6 +18,7 @@ export function mapAdmin(row) {
     phoneNumber: row.phone_number || '',
     role: row.role,
     status: row.status,
+    branchId: row.branch_id || null,
     createdAt: row.created_at,
   };
 }
@@ -101,6 +102,11 @@ export async function updateOwnProfile(adminId, role, fields) {
       updates.push(`phone_number = $${idx++}`);
       values.push(fields.phoneNumber.trim() || null);
     }
+
+    if (fields.branchId !== undefined) {
+      updates.push(`branch_id = $${idx++}`);
+      values.push(fields.branchId || null);
+    }
   }
 
   if (fields.password) {
@@ -173,6 +179,11 @@ export async function updateAdminById(adminId, fields) {
   if (fields.phoneNumber !== undefined) {
     updates.push(`phone_number = $${idx++}`);
     values.push(fields.phoneNumber.trim() || null);
+  }
+
+  if (fields.branchId !== undefined) {
+    updates.push(`branch_id = $${idx++}`);
+    values.push(fields.branchId || null);
   }
 
   if (fields.password) {
@@ -266,10 +277,12 @@ export async function createAdmin(fields) {
 
   const passwordHash = await bcrypt.hash(fields.password, 12);
 
+  const role = fields.role || 'Staff';
+  const branchId = isAdministratorRole(role) ? null : (fields.branchId || null);
   const result = await query(
-    `INSERT INTO admins (name, username, email, phone_number, role, password_hash, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'Active') RETURNING ${ADMIN_SELECT}`,
-    [name, username, email, fields.phoneNumber || null, fields.role || 'Staff', passwordHash]
+    `INSERT INTO admins (name, username, email, phone_number, role, password_hash, status, branch_id)
+     VALUES ($1, $2, $3, $4, $5, $6, 'Active', $7) RETURNING ${ADMIN_SELECT}`,
+    [name, username, email, fields.phoneNumber || null, role, passwordHash, branchId]
   );
 
   return mapAdmin(result.rows[0]);

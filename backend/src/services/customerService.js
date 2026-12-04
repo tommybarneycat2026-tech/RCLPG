@@ -1,34 +1,41 @@
 import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
 
-export async function listCustomers(search = '') {
+export async function listCustomers(search = '', branchId = null) {
+  const params = [search, `%${search}%`];
+  const branchClause = branchId ? ` AND branch_id = $3` : '';
+  if (branchId) params.push(branchId);
+
   const result = await query(
     `SELECT customer_id, name, location, phone_number, created_at
      FROM customers
      WHERE ($1 = '' OR name ILIKE $2 OR location ILIKE $2 OR phone_number ILIKE $2)
+     ${branchClause}
      ORDER BY name ASC`,
-    [search, `%${search}%`]
+    params
   );
   return result.rows;
 }
 
-export async function getCustomerById(customerId, client = null) {
+export async function getCustomerById(customerId, client = null, branchId = null) {
   const db = client || { query };
+  const branchClause = branchId ? ' AND branch_id = $2' : '';
+  const params = branchId ? [customerId, branchId] : [customerId];
   const result = await db.query(
-    `SELECT customer_id, name, location, phone_number, created_at
-     FROM customers WHERE customer_id = $1`,
-    [customerId],
+    `SELECT customer_id, name, location, phone_number, branch_id, created_at
+     FROM customers WHERE customer_id = $1${branchClause}`,
+    params,
   );
   return result.rows[0] || null;
 }
 
-export async function createCustomer({ name, location, phoneNumber }, client = null) {
+export async function createCustomer({ name, location, phoneNumber, branchId }, client = null) {
   const db = client || { query };
   const result = await db.query(
-    `INSERT INTO customers (name, location, phone_number)
-     VALUES ($1, $2, $3)
-     RETURNING customer_id, name, location, phone_number, created_at`,
-    [name.trim(), location?.trim() || null, phoneNumber?.trim() || null],
+    `INSERT INTO customers (name, location, phone_number, branch_id)
+     VALUES ($1, $2, $3, $4)
+     RETURNING customer_id, name, location, phone_number, branch_id, created_at`,
+    [name.trim(), location?.trim() || null, phoneNumber?.trim() || null, branchId],
   );
   return result.rows[0];
 }

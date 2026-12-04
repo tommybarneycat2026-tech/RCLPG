@@ -38,7 +38,9 @@ async function computeSalesSummaryBundle({
   saleBaseFrom,
   saleWhere,
   saleParams,
+  saleBranchWhere = '',
   paymentWhereForSummary,
+  paymentBranchWhere = '',
   summaryParams,
   totalExpenses,
 }) {
@@ -47,16 +49,16 @@ async function computeSalesSummaryBundle({
        COALESCE(SUM(sr.total_amount), 0)::numeric AS total_gross_revenue,
        COALESCE(SUM(CASE
          WHEN sr.is_purchased_tank THEN (
-           (p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity
+           (bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity
          )
-         ELSE p.initial_price * sr.sale_quantity
+         ELSE bi.initial_price * sr.sale_quantity
        END), 0)::numeric AS total_cogs,
        COALESCE(SUM(CASE WHEN credit_sales.sales_id IS NULL THEN sr.total_amount ELSE 0 END), 0)::numeric AS total_fully_paid_sales,
        COALESCE(SUM(CASE
          WHEN credit_sales.sales_id IS NULL THEN
            CASE
-             WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-             ELSE p.initial_price * sr.sale_quantity
+             WHEN sr.is_purchased_tank THEN ((bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity)
+             ELSE bi.initial_price * sr.sale_quantity
            END
          ELSE 0
        END), 0)::numeric AS total_fully_paid_cogs,
@@ -64,8 +66,8 @@ async function computeSalesSummaryBundle({
        COALESCE(SUM(CASE
          WHEN credit_sales.sales_id IS NOT NULL AND GREATEST(sr.total_amount - COALESCE(pay.total_paid, 0), 0) <= 0 THEN
            CASE
-             WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-             ELSE p.initial_price * sr.sale_quantity
+             WHEN sr.is_purchased_tank THEN ((bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity)
+             ELSE bi.initial_price * sr.sale_quantity
            END
          ELSE 0
        END), 0)::numeric AS fully_paid_credit_cogs,
@@ -73,8 +75,8 @@ async function computeSalesSummaryBundle({
        COALESCE(SUM(CASE
          WHEN credit_sales.sales_id IS NULL OR GREATEST(sr.total_amount - COALESCE(pay.total_paid, 0), 0) <= 0 THEN
            CASE
-             WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-             ELSE p.initial_price * sr.sale_quantity
+             WHEN sr.is_purchased_tank THEN ((bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity)
+             ELSE bi.initial_price * sr.sale_quantity
            END
          ELSE 0
        END), 0)::numeric AS qualified_cogs,
@@ -82,8 +84,8 @@ async function computeSalesSummaryBundle({
        COALESCE(SUM(CASE
          WHEN credit_sales.sales_id IS NOT NULL THEN
            CASE
-             WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-             ELSE p.initial_price * sr.sale_quantity
+             WHEN sr.is_purchased_tank THEN ((bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity)
+             ELSE bi.initial_price * sr.sale_quantity
            END
          ELSE 0
        END), 0)::numeric AS projected_credit_cogs,
@@ -114,6 +116,7 @@ async function computeSalesSummaryBundle({
           AND ch.payment_option='Credit'
           AND COALESCE(ch.balance_paid,0)>0
           ${paymentWhereForSummary}
+          ${paymentBranchWhere}
         GROUP BY ch.sales_id
     ) payment_totals
   `;
@@ -137,6 +140,7 @@ async function computeSalesSummaryBundle({
      ) pay ON pay.sales_id = sr.sale_id
      WHERE sr.status IN ('Active', 'Finished')
        ${saleWhere}
+       ${saleBranchWhere}
        AND EXISTS (
          SELECT 1
          FROM credit_history ch
@@ -194,6 +198,7 @@ export async function listSales({
   customerName = "",
   productFilter = "",
   dateFilter = "",
+  branchId = null,
 } = {}) {
   const offset = (page - 1) * limit;
   const statusFilter = "('Active', 'Finished')";
@@ -250,18 +255,25 @@ export async function listSales({
 
   let salesProductClause = "";
   if (productFilter) {
-    salesProductClause = `AND (p.brand ILIKE $${salesIdx} OR CAST(p.weight_class AS text) ILIKE $${salesIdx} OR p.status ILIKE $${salesIdx})`;
+    salesProductClause = `AND (p.brand ILIKE $${salesIdx} OR CAST(p.weight_class AS text) ILIKE $${salesIdx} OR bi.status ILIKE $${salesIdx})`;
     salesParams.push(`%${productFilter}%`);
     salesIdx += 1;
+  }
+
+  let branchClause = "";
+  if (branchId) {
+    branchClause = `AND sr.branch_id = $${salesIdx++}`;
+    salesParams.push(branchId);
   }
 
   const salesBaseWhere = `
      WHERE sr.status IN ${statusFilter}
       AND ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2
-            OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR p.status ILIKE $2)
+            OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2)
        ${salesDate.clause}
        ${salesCustomerClause}
-       ${salesProductClause}`;
+       ${salesProductClause}
+       ${branchClause}`;
 
   const paymentParams = [search, `%${search}%`];
   let paymentIdx = 3;
@@ -280,25 +292,33 @@ export async function listSales({
 
   let paymentProductClause = "";
   if (productFilter) {
-    paymentProductClause = `AND (p.brand ILIKE $${paymentIdx} OR CAST(p.weight_class AS text) ILIKE $${paymentIdx} OR p.status ILIKE $${paymentIdx})`;
+    paymentProductClause = `AND (p.brand ILIKE $${paymentIdx} OR CAST(p.weight_class AS text) ILIKE $${paymentIdx} OR bi.status ILIKE $${paymentIdx})`;
     paymentParams.push(`%${productFilter}%`);
     paymentIdx += 1;
+  }
+
+  let paymentBranchClause = "";
+  if (branchId) {
+    paymentBranchClause = `AND sr.branch_id = $${paymentIdx++}`;
+    paymentParams.push(branchId);
   }
 
   const paymentBaseWhere = `
      WHERE sr.status IN ${statusFilter}
        AND ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2
-            OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR p.status ILIKE $2
+            OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2
             OR ch.payment_option ILIKE $2 OR CAST(ch.balance_paid AS text) ILIKE $2)
        ${paymentDate.clause}
        ${paymentCustomerClause}
-       ${paymentProductClause}`;
+       ${paymentProductClause}
+       ${paymentBranchClause}`;
 
   const salesCountResult = await query(
     `SELECT COUNT(*)::int AS total
      FROM sales_records sr
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
+     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      ${salesBaseWhere}`,
     salesParams,
   );
@@ -309,6 +329,7 @@ export async function listSales({
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
     JOIN customers c ON c.customer_id = sr.customer_id
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     ${paymentBaseWhere}
     AND ch.payment_option = 'Credit'`,
     paymentParams,
@@ -334,7 +355,7 @@ export async function listSales({
       c.phone_number,
       p.brand,
       p.weight_class,
-      p.status AS product_status,
+      bi.status AS product_status,
       ch.payment_option,
       COALESCE(initial_credit.balance_paid, 0)::numeric AS initial_credit_balance_paid,
       GREATEST(sr.total_amount - COALESCE(pay.total_paid, 0), 0)::numeric AS remaining_balance,
@@ -343,6 +364,7 @@ export async function listSales({
    FROM sales_records sr
    JOIN customers c ON c.customer_id = sr.customer_id
    JOIN lpg_products p ON p.product_id = sr.product_id
+   JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
    LEFT JOIN (
     SELECT
         sales_id,
@@ -402,13 +424,14 @@ export async function listSales({
       c.phone_number,
       p.brand,
       p.weight_class,
-      p.status AS product_status,
+      bi.status AS product_status,
       ch.date_paid AS log_date,
       'payment' AS entry_type
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
     JOIN customers c ON c.customer_id = sr.customer_id
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     ${paymentBaseWhere}
     AND ch.payment_option = 'Credit'
     AND COALESCE(ch.balance_paid, 0) > 0
@@ -461,7 +484,7 @@ export async function listSales({
 export async function getSaleById(saleId) {
   const result = await query(
     `SELECT sr.*, c.name AS customer_name, c.location, c.phone_number,
-            p.brand, p.weight_class, p.status AS product_status,
+            p.brand, p.weight_class, bi.status AS product_status,
             empty_p.product_id AS empty_tank_product_id,
             empty_p.brand AS empty_tank_brand,
             empty_p.weight_class AS empty_tank_weight_class
@@ -469,6 +492,7 @@ export async function getSaleById(saleId) {
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
+     LEFT JOIN branch_inventory empty_bi ON empty_bi.branch_id = sr.branch_id AND empty_bi.product_id = empty_p.product_id
      WHERE sr.sale_id = $1`,
     [saleId],
   );
@@ -490,10 +514,11 @@ async function applySaleStockEffect(
     lpgTankVariant,
     purchaseTank = false,
     emptyTankProductId = null,
+    branchId = null,
   },
   client,
 ) {
-  const product = await productService.getProductById(productId, client);
+  const product = await productService.getProductById(productId, client, branchId);
   if (!product) {
     throw new AppError("Selected product is unavailable", 400);
   }
@@ -506,7 +531,7 @@ async function applySaleStockEffect(
           400,
         );
       }
-      await productService.adjustStock(productId, -quantity, client);
+      await productService.adjustStock(productId, -quantity, client, branchId);
 
       if (emptyTankProductId) {
         const emptyTank = await productService.getProductById(emptyTankProductId, client);
@@ -519,7 +544,7 @@ async function applySaleStockEffect(
             400,
           );
         }
-        await productService.adjustStock(emptyTankProductId, -quantity, client);
+        await productService.adjustStock(emptyTankProductId, -quantity, client, branchId);
       }
       return null;
     }
@@ -530,7 +555,7 @@ async function applySaleStockEffect(
 
     const resolvedVariant = await ensureBrand(lpgTankVariant);
     await productService.executeTankSwap(
-      { filledProductId: productId, emptyBrand: resolvedVariant, quantity },
+      { filledProductId: productId, emptyBrand: resolvedVariant, quantity, branchId },
       client,
     );
     return resolvedVariant;
@@ -543,7 +568,7 @@ async function applySaleStockEffect(
         400,
       );
     }
-    await productService.adjustStock(productId, -quantity, client);
+    await productService.adjustStock(productId, -quantity, client, branchId);
     return null;
   }
 
@@ -568,6 +593,7 @@ async function reverseSaleStockEffect(existingSale, client) {
         filledProductId: existingSale.product_id,
         emptyBrand: existingSale.lpg_tank_variant,
         quantity: existingSale.sale_quantity,
+        branchId: existingSale.branch_id,
       },
       client,
     );
@@ -576,6 +602,7 @@ async function reverseSaleStockEffect(existingSale, client) {
       existingSale.product_id,
       existingSale.sale_quantity,
       client,
+      existingSale.branch_id,
     );
   }
 }
@@ -590,7 +617,7 @@ export async function createSale(payload) {
 
     let customer;
     if (payload.customerId) {
-      customer = await customerService.getCustomerById(payload.customerId, client);
+      customer = await customerService.getCustomerById(payload.customerId, client, payload.branchId);
       if (!customer) {
         throw new AppError("Selected customer not found", 404);
       }
@@ -600,6 +627,7 @@ export async function createSale(payload) {
           name: payload.customerName,
           location: payload.location,
           phoneNumber: payload.phoneNumber,
+          branchId: payload.branchId,
         },
         client,
       );
@@ -630,14 +658,15 @@ export async function createSale(payload) {
         lpgTankVariant: payload.lpgTankVariant,
         purchaseTank: isPurchasedTank,
         emptyTankProductId: payload.emptyTankProductId || null,
+        branchId: payload.branchId,
       },
       client,
     );
 
     const saleResult = await client.query(
       `INSERT INTO sales_records
-        (customer_id, product_id, status, sale_quantity, price_type, unit_price, total_amount, lpg_tank_variant, is_purchased_tank, empty_tank_product_id)
-       VALUES ($1, $2, 'Active', $3, $4, $5, $6, $7, $8, $9)
+        (customer_id, product_id, branch_id, status, sale_quantity, price_type, unit_price, total_amount, lpg_tank_variant, is_purchased_tank, empty_tank_product_id)
+       VALUES ($1, $2, $10, 'Active', $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
       [
         customer.customer_id,
@@ -649,6 +678,7 @@ export async function createSale(payload) {
         lpgTankVariant,
         isPurchasedTank,
         payload.emptyTankProductId || null,
+        payload.branchId,
       ],
     );
 
@@ -660,6 +690,7 @@ export async function createSale(payload) {
         paymentMethod,
         totalAmount,
         initialPayment: payload.initialPayment,
+        branchId: payload.branchId,
       },
       client,
     );
@@ -781,7 +812,7 @@ export async function deleteSale(saleId) {
   }
 }
 
-export async function getDashboardSalesMetrics() {
+export async function getDashboardSalesMetrics(branchId = null) {
   const result = await query(
     `SELECT
        COALESCE(SUM(sr.sale_quantity), 0)::int AS total_items_sold,
@@ -792,7 +823,9 @@ export async function getDashboardSalesMetrics() {
        FROM credit_history
        GROUP BY sales_id
      ) pay ON pay.sales_id = sr.sale_id
-     WHERE sr.status IN ('Active', 'Finished')`,
+     WHERE sr.status IN ('Active', 'Finished')
+     ${branchId ? `AND sr.branch_id = $1` : ''}`,
+    branchId ? [branchId] : [],
   );
   return result.rows[0];
 }
@@ -804,6 +837,7 @@ export async function getBrandSalesMetrics({
   quickFilter = "month",
   startDate,
   endDate,
+  branchId = null,
 } = {}) {
   const { where, params } = buildReportDateFilter(
     quickFilter,
@@ -811,17 +845,22 @@ export async function getBrandSalesMetrics({
     endDate,
     "sr.date_created",
   );
+  const queryParams = [...params];
+  const branchClause = branchId ? `AND sr.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
   const result = await query(
     `SELECT
        p.brand,
        COALESCE(SUM(sr.sale_quantity), 0)::int AS total_items_sold
      FROM sales_records sr
      JOIN lpg_products p ON p.product_id = sr.product_id
+     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      WHERE sr.status IN ('Active', 'Finished')
      ${where}
+     ${branchClause}
      GROUP BY p.brand
      ORDER BY total_items_sold DESC`,
-    params,
+    queryParams,
   );
 
   const rows = result.rows;
@@ -834,462 +873,20 @@ export async function getBrandSalesMetrics({
   }));
 }
 
-export async function getSalesReport({
-  quickFilter = "month",
-  startDate,
-  endDate,
-} = {}) {
-  const saleFilter = buildReportDateFilter(
-    quickFilter,
-    startDate,
-    endDate,
-    "sr.date_created",
-  );
-  const paymentFilter = buildReportDateFilter(
-    quickFilter,
-    startDate,
-    endDate,
-    "ch.date_paid",
-  );
-
-  const saleWhere = saleFilter.where;
-  const saleParams = saleFilter.params;
-  const paymentWhere = paymentFilter.where;
-  const paymentParams = paymentFilter.params;
-  const paymentWhereForSummary = paymentWhere;
-  const summaryParams = paymentParams;
-
-  const saleBaseFrom = `
-    FROM sales_records sr
-    JOIN lpg_products p ON p.product_id = sr.product_id
-    LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
-    LEFT JOIN (
-      SELECT sales_id
-      FROM credit_history
-      WHERE payment_option = 'Credit'
-      GROUP BY sales_id
-    ) credit_sales ON credit_sales.sales_id = sr.sale_id
-    LEFT JOIN (
-      SELECT sales_id, SUM(balance_paid)::numeric AS total_paid
-      FROM credit_history
-      GROUP BY sales_id
-    ) pay ON pay.sales_id = sr.sale_id
-    WHERE sr.status IN ('Active', 'Finished')
-    ${saleWhere}`;
-
-  const paymentBaseFrom = `
-    FROM credit_history ch
-    JOIN sales_records sr ON sr.sale_id = ch.sales_id
-    JOIN lpg_products p ON p.product_id = sr.product_id
-    WHERE sr.status IN ('Active', 'Finished')
-    ${paymentWhere}`;
-
-  const totalExpenses = await expenseService.getTotalExpenses({ quickFilter, startDate, endDate });
-  const {
-    reportSummary,
-    summaryRow,
-    totalOrders,
-    totalVolumeKg,
-    totalFullyPaidSales,
-    totalFullyPaidCostOfGoodsSold,
-    costOfGoodsSold,
-    totalCreditBalance,
-    actualCreditSalesRevenue,
-    grossIncome,
-  } = await computeSalesSummaryBundle({
-    saleBaseFrom,
-    saleWhere,
-    saleParams,
-    paymentWhereForSummary,
-    summaryParams,
-    totalExpenses,
-  });
-  const totalRevenue = grossIncome;
-
-  const weightMixResult = await query(
-    `SELECT
-       p.brand,
-       p.weight_class,
-       COALESCE(SUM(sr.sale_quantity), 0)::int AS units_sold,
-       COALESCE(SUM(sr.total_amount), 0)::numeric AS revenue
-     ${saleBaseFrom}
-     GROUP BY p.brand, p.weight_class
-     ORDER BY p.brand ASC, p.weight_class ASC`,
-    saleParams,
-  );
-
-  const totalUnits =
-    weightMixResult.rows.reduce((s, r) => s + r.units_sold, 0) || 1;
-
-  const revenueBreakdownResult = await query(
-    `SELECT
-       COALESCE(SUM(CASE WHEN p.status = 'Filled Tank' THEN ch.balance_paid ELSE 0 END), 0)::numeric AS gas_refill_revenue,
-       COALESCE(SUM(CASE WHEN p.status = 'Empty Cylinder' THEN ch.balance_paid ELSE 0 END), 0)::numeric AS new_cylinder_revenue
-     ${paymentBaseFrom}`,
-    paymentParams,
-  );
-
-  const customerTypeResult = await query(
-    `SELECT
-       sr.price_type,
-       COUNT(DISTINCT sr.sale_id)::int AS order_count,
-       COALESCE(SUM(ch.balance_paid), 0)::numeric AS revenue
-     ${paymentBaseFrom}
-     GROUP BY sr.price_type`,
-    paymentParams,
-  );
-
-  const paymentResult = await query(
-    `SELECT
-       CASE
-         WHEN ch.payment_option = 'Credit' THEN 'Invoice / Credit'
-         ELSE 'Cash'
-       END AS payment_method,
-       COUNT(*)::int AS transaction_count,
-       COALESCE(SUM(ch.balance_paid), 0)::numeric AS revenue
-     ${paymentBaseFrom}
-     GROUP BY 1`,
-    paymentParams,
-  );
-
-  const mapSegments = (rows, totalRev, labelKey) =>
-    rows.map((row) => ({
-      label: row[labelKey],
-      orders: row.order_count ?? row.transaction_count ?? 0,
-      revenue: Number(row.revenue),
-      percentage:
-        totalRev > 0
-          ? Number(((Number(row.revenue) / totalRev) * 100).toFixed(1))
-          : 0,
-    }));
-
-  const customerSegments = mapSegments(
-    customerTypeResult.rows.map((r) => ({
-      label:
-        r.price_type === "Wholesale" ? "Retail Price" : "Consumer Price",
-      order_count: r.order_count,
-      revenue: r.revenue,
-    })),
-    totalRevenue,
-    "label",
-  );
-
-  const paymentSegments = paymentResult.rows.map((row) => ({
-    label: row.payment_method,
-    orders: row.transaction_count,
-    revenue: Number(row.revenue),
-    percentage:
-      totalRevenue > 0
-        ? Number(((Number(row.revenue) / totalRevenue) * 100).toFixed(1))
-        : 0,
-  }));
-
-  const revBreakdown = revenueBreakdownResult.rows[0];
-  const gasRefill = Number(revBreakdown.gas_refill_revenue);
-  const newCylinder = Number(revBreakdown.new_cylinder_revenue);
-  const revTotal = gasRefill + newCylinder || 1;
-
-  const brandMetrics = await getBrandSalesMetrics({
-    quickFilter,
-    startDate,
-    endDate,
-  });
-
-  return {
-    brandMetrics,
-    summary: {
-      ...reportSummary,
-    },
-    productMix: weightMixResult.rows.map((row) => ({
-      brand: row.brand,
-      weightClass: Number(row.weight_class),
-      unitsSold: row.units_sold,
-      revenue: Number(row.revenue),
-      percentage: Number(((row.units_sold / totalUnits) * 100).toFixed(1)),
-    })),
-    revenueBreakdown: {
-      gasRefill: {
-        revenue: gasRefill,
-        percentage: Number(((gasRefill / revTotal) * 100).toFixed(1)),
-      },
-      newCylinder: {
-        revenue: newCylinder,
-        percentage: Number(((newCylinder / revTotal) * 100).toFixed(1)),
-      },
-    },
-    customerType: customerSegments,
-    fulfillmentMethod: [
-      {
-        label: "Walk-in Pickup",
-        orders: totalOrders,
-        revenue: totalRevenue,
-        percentage: 100,
-      },
-      {
-        label: "Delivery",
-        orders: 0,
-        revenue: 0,
-        percentage: 0,
-      },
-    ],
-    paymentMethod: paymentSegments,
-  };
-}
-
-export async function getDailyMetrics({
-  quickFilter = "month",
-  startDate,
-  endDate,
-} = {}) {
-  const saleFilter = buildReportDateFilter(
-    quickFilter,
-    startDate,
-    endDate,
-    "sr.date_created",
-  );
-  const paymentFilter = buildReportDateFilter(
-    quickFilter,
-    startDate,
-    endDate,
-    "ch.date_paid",
-  );
-
-  const saleWhere = saleFilter.where;
-  const saleParams = saleFilter.params;
-  const paymentWhere = paymentFilter.where;
-  const paymentParams = paymentFilter.params;
-
-  const dailySales = await query(
-    `SELECT
-       ${sqlManilaDate("sr.date_created")} AS date,
-       COUNT(*)::int AS orders,
-       COALESCE(SUM(sr.total_amount), 0)::numeric AS gross_income
-     FROM sales_records sr
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${saleWhere}
-     GROUP BY ${sqlManilaDate("sr.date_created")}
-     ORDER BY ${sqlManilaDate("sr.date_created")} ASC`,
-    saleParams,
-  );
-
-  const dailyOrders = await query(
-    `SELECT
-       ${sqlManilaDate("sr.date_created")} AS date,
-       COUNT(*)::int AS orders,
-       COALESCE(SUM(p.weight_class * sr.sale_quantity), 0)::numeric AS volume_kg
-     FROM sales_records sr
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${saleWhere}
-     GROUP BY ${sqlManilaDate("sr.date_created")}
-     ORDER BY ${sqlManilaDate("sr.date_created")} ASC`,
-    saleParams,
-  );
-
-  const cogsByDate = await query(
-    `SELECT
-       ${sqlManilaDate("sr.date_created")} AS date,
-       COALESCE(SUM(CASE
-         WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-         ELSE p.initial_price * sr.sale_quantity
-       END), 0)::numeric AS cogs,
-       COALESCE(SUM(p.weight_class * sr.sale_quantity), 0)::numeric AS volume_kg
-     FROM sales_records sr
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${saleWhere}
-     GROUP BY ${sqlManilaDate("sr.date_created")}
-     ORDER BY ${sqlManilaDate("sr.date_created")} ASC`,
-    saleParams,
-  );
-
-  const fullyPaidByDate = await query(
-    `SELECT
-       ${sqlManilaDate("sr.date_created")} AS date,
-       COALESCE(SUM(sr.total_amount), 0)::numeric AS fully_paid_gross_income,
-       COALESCE(SUM(CASE
-         WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-         ELSE p.initial_price * sr.sale_quantity
-       END), 0)::numeric AS fully_paid_cogs
-     FROM sales_records sr
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
-     LEFT JOIN (
-       SELECT sales_id
-       FROM credit_history
-       WHERE payment_option = 'Credit'
-       GROUP BY sales_id
-     ) credit_sales ON credit_sales.sales_id = sr.sale_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${saleWhere}
-       AND credit_sales.sales_id IS NULL
-     GROUP BY ${sqlManilaDate("sr.date_created")}
-     ORDER BY ${sqlManilaDate("sr.date_created")} ASC`,
-    saleParams,
-  );
-
-  const creditPaymentsByDate = await query(
-    `SELECT
-       ${sqlManilaDate("ch.date_paid")} AS date,
-       COALESCE(SUM(ch.balance_paid), 0)::numeric AS actual_credit_sales_revenue
-     FROM credit_history ch
-     JOIN sales_records sr ON sr.sale_id = ch.sales_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${paymentWhere}
-       AND ch.payment_option = 'Credit'
-       AND COALESCE(ch.balance_paid, 0) > 0
-     GROUP BY ${sqlManilaDate("ch.date_paid")}
-     ORDER BY ${sqlManilaDate("ch.date_paid")} ASC`,
-    paymentParams,
-  );
-
-  const projectedCreditByDate = await query(
-    `SELECT
-       ${sqlManilaDate("sr.date_created")} AS date,
-       COALESCE(SUM(CASE WHEN credit_sales.sales_id IS NOT NULL THEN sr.total_amount ELSE 0 END), 0)::numeric AS projected_credit_sales_revenue,
-       COALESCE(SUM(CASE
-         WHEN credit_sales.sales_id IS NOT NULL THEN
-           CASE
-             WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-             ELSE p.initial_price * sr.sale_quantity
-           END
-         ELSE 0
-       END), 0)::numeric AS projected_credit_cogs
-     FROM sales_records sr
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
-     LEFT JOIN (
-       SELECT sales_id
-       FROM credit_history
-       WHERE payment_option = 'Credit'
-       GROUP BY sales_id
-     ) credit_sales ON credit_sales.sales_id = sr.sale_id
-     WHERE sr.status IN ('Active', 'Finished')
-       ${saleWhere}
-     GROUP BY ${sqlManilaDate("sr.date_created")}
-     ORDER BY ${sqlManilaDate("sr.date_created")} ASC`,
-    saleParams,
-  );
-
-  const expenseByDate = await expenseService.getDailyExpenseTotals({
-    quickFilter,
-    startDate,
-    endDate,
-  });
-  const expenseMap = new Map(
-    expenseByDate.map((row) => [String(row.date), row.totalExpenses]),
-  );
-
-  const dailySalesMap = new Map(
-    dailySales.rows.map((row) => [String(row.date), row]),
-  );
-  const orderMap = new Map(
-    dailyOrders.rows.map((row) => [String(row.date), row]),
-  );
-  const cogsMap = new Map(
-    cogsByDate.rows.map((row) => [String(row.date), row]),
-  );
-  const fullyPaidMap = new Map(
-    fullyPaidByDate.rows.map((row) => [String(row.date), row]),
-  );
-  const creditPaymentsMap = new Map(
-    creditPaymentsByDate.rows.map((row) => [String(row.date), row]),
-  );
-  const projectedCreditMap = new Map(
-    projectedCreditByDate.rows.map((row) => [String(row.date), row]),
-  );
-
-  const allDates = new Set([
-    ...dailySales.rows.map((row) => String(row.date)),
-    ...dailyOrders.rows.map((row) => String(row.date)),
-    ...cogsByDate.rows.map((row) => String(row.date)),
-    ...fullyPaidByDate.rows.map((row) => String(row.date)),
-    ...creditPaymentsByDate.rows.map((row) => String(row.date)),
-    ...projectedCreditByDate.rows.map((row) => String(row.date)),
-    ...expenseByDate.map((row) => String(row.date)),
-  ]);
-
-  return Array.from(allDates)
-    .sort((a, b) => new Date(a) - new Date(b))
-    .map((date) => {
-      const dailySale = dailySalesMap.get(date) || { orders: 0, gross_income: 0 };
-      const orderRow = orderMap.get(date) || { orders: 0, volume_kg: 0 };
-      const cogs = cogsMap.get(date) || { cogs: 0, volume_kg: 0 };
-      const fullyPaid = fullyPaidMap.get(date) || {
-        fully_paid_gross_income: 0,
-        fully_paid_cogs: 0,
-      };
-      const creditPayment = creditPaymentsMap.get(date) || {
-        actual_credit_sales_revenue: 0,
-      };
-      const projectedCredit = projectedCreditMap.get(date) || {
-        projected_credit_sales_revenue: 0,
-        projected_credit_cogs: 0,
-      };
-      const dailyExpenses = expenseMap.get(date) || 0;
-      const fullyPaidGrossIncome = Number(fullyPaid.fully_paid_gross_income);
-      const actualCreditSalesRevenue = Number(
-        creditPayment.actual_credit_sales_revenue || 0,
-      );
-      const grossIncome = Number(
-        (fullyPaidGrossIncome + actualCreditSalesRevenue).toFixed(2),
-      );
-      const costOfGoodsSold = Number(cogs.cogs);
-      const fullyPaidCogs = Number(fullyPaid.fully_paid_cogs);
-      const projectedCreditSalesRevenue = Number(
-        projectedCredit.projected_credit_sales_revenue ?? 0,
-      );
-      const projectedCreditCogs = Number(
-        projectedCredit.projected_credit_cogs ?? 0,
-      );
-      const creditOnlySalesRevenue = Number(projectedCreditSalesRevenue.toFixed(2));
-      const creditOnlyCostOfGoods = Number(projectedCreditCogs.toFixed(2));
-      const { netIncomeFullyPaid, expectedNetIncome, netIncomeQualified } =
-        calculateNetIncomeComponents({
-          fullyPaidGrossIncome,
-          fullyPaidCogs,
-          expectedCreditSalesRevenue: creditOnlySalesRevenue,
-          expectedCreditCostOfGoods: creditOnlyCostOfGoods,
-          totalExpenses: dailyExpenses,
-        });
-      return {
-        date,
-        orders: orderRow.orders,
-        grossIncome,
-        costOfGoodsSold,
-        volumeKg: Number(orderRow.volume_kg),
-        totalExpenses: dailyExpenses,
-        netIncome: netIncomeQualified,
-        expectedCreditIncome: expectedNetIncome,
-        creditSales: Number(creditOnlySalesRevenue.toFixed(2)),
-        netIncomeFullyPaid,
-      };
-    });
-}
-
-export async function getReportRows(period, startDate, endDate) {
-  const { where, params } = buildDateFilter(period, startDate, endDate);
-  const result = await query(
-    `SELECT sr.sale_id, sr.date_created, sr.status, sr.sale_quantity, sr.price_type,
-            sr.unit_price, sr.total_amount, sr.lpg_tank_variant,
-            c.name AS customer_name, c.location, c.phone_number,
-            p.brand, p.weight_class, p.status AS product_status
-     FROM sales_records sr
-     JOIN customers c ON c.customer_id = sr.customer_id
-     JOIN lpg_products p ON p.product_id = sr.product_id
-     WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
-       ${where}
-     ORDER BY sr.date_created DESC`,
-    params,
-  );
-  return result.rows;
-}
-
-export async function getSalesLogPdfRows(period, startDate, endDate) {
+export async function getSalesLogPdfRows(period, startDate, endDate, branchId = null) {
   const saleFilter = buildExportDateFilter(period, startDate, endDate, 'sr.date_created');
   const paymentFilter = buildExportDateFilter(period, startDate, endDate, 'ch.date_paid');
+
+  const saleParams = [...saleFilter.params];
+  const paymentParams = [...paymentFilter.params];
+  let saleBranchWhere = '';
+  let paymentBranchWhere = '';
+  if (branchId) {
+    saleBranchWhere = `AND sr.branch_id = $${saleParams.length + 1}`;
+    saleParams.push(branchId);
+    paymentBranchWhere = `AND sr.branch_id = $${paymentParams.length + 1}`;
+    paymentParams.push(branchId);
+  }
 
   const saleSql = `
     SELECT
@@ -1308,7 +905,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate) {
       c.phone_number,
       p.brand,
       p.weight_class,
-      p.status AS product_status,
+      bi.status AS product_status,
       COALESCE(sale_payment.payment_option, 'Fully Paid') AS payment_option,
       NULL::numeric AS balance_paid,
       'sale' AS entry_type,
@@ -1316,6 +913,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate) {
     FROM sales_records sr
     JOIN customers c ON c.customer_id = sr.customer_id
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     LEFT JOIN (
       SELECT sales_id,
         CASE
@@ -1327,7 +925,14 @@ export async function getSalesLogPdfRows(period, startDate, endDate) {
     ) sale_payment ON sale_payment.sales_id = sr.sale_id
     WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
       ${saleFilter.where}
+      ${saleBranchWhere}
   `;
+
+  const shiftedPayment = shiftFilterPlaceholders(paymentFilter.where, paymentFilter.params, saleParams.length);
+  let shiftedPaymentBranchWhere = '';
+  if (branchId) {
+    shiftedPaymentBranchWhere = `AND sr.branch_id = $${saleParams.length + paymentParams.length}`;
+  }
 
   const paymentSql = `
     SELECT
@@ -1346,7 +951,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate) {
       c.phone_number,
       p.brand,
       p.weight_class,
-      p.status AS product_status,
+      bi.status AS product_status,
       'Credit Payment' AS payment_option,
       ch.balance_paid,
       'payment' AS entry_type,
@@ -1355,20 +960,20 @@ export async function getSalesLogPdfRows(period, startDate, endDate) {
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
     JOIN customers c ON c.customer_id = sr.customer_id
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
-      ${paymentFilter.where}
+      ${shiftedPayment.whereClause}
+      ${shiftedPaymentBranchWhere}
       AND ch.payment_option = 'Credit'
       AND COALESCE(ch.balance_paid, 0) > 0
   `;
 
-  const shiftedPayment = shiftFilterPlaceholders(paymentFilter.where, paymentFilter.params, saleFilter.params.length);
-
   const result = await query(
     `${saleSql}
      UNION ALL
-     ${paymentSql.replace(paymentFilter.where, shiftedPayment.whereClause)}
+     ${paymentSql}
      ORDER BY log_date DESC`,
-    [...saleFilter.params, ...shiftedPayment.params],
+    [...saleParams, ...paymentParams],
   );
 
   return result.rows;
@@ -1379,7 +984,7 @@ function normalizeExportPeriod(period) {
   return period;
 }
 
-export async function getSalesReportAnalytics(period, startDate, endDate) {
+export async function getSalesReportAnalytics(period, startDate, endDate, branchId = null) {
   const exportPeriod = normalizeExportPeriod(period);
   const saleFilter = buildDateFilter(
     exportPeriod,
@@ -1395,16 +1000,26 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
     "ch.date_paid",
   );
   const saleWhere = saleFilter.where;
-  const saleParams = saleFilter.params;
+  const saleParams = [...saleFilter.params];
   const paymentWhere = paymentFilter.where;
-  const paymentParams = paymentFilter.params;
+  const paymentParams = [...paymentFilter.params];
+  let saleBranchWhere = '';
+  let paymentBranchWhere = '';
+  if (branchId) {
+    saleBranchWhere = `AND sr.branch_id = $${saleParams.length + 1}`;
+    saleParams.push(branchId);
+    paymentBranchWhere = `AND sr.branch_id = $${paymentParams.length + 1}`;
+    paymentParams.push(branchId);
+  }
   const paymentWhereForSummary = paymentWhere;
-  const summaryParams = paymentParams;  
+  const summaryParams = [...paymentParams];
 
   const saleBaseFrom = `
     FROM sales_records sr
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
+    LEFT JOIN branch_inventory empty_bi ON empty_bi.branch_id = sr.branch_id AND empty_bi.product_id = empty_p.product_id
     LEFT JOIN (
       SELECT sales_id
       FROM credit_history
@@ -1417,16 +1032,24 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
       GROUP BY sales_id
     ) pay ON pay.sales_id = sr.sale_id
     WHERE sr.status IN ('Active', 'Finished')
-    ${saleWhere}`;
+    ${saleWhere}
+    ${saleBranchWhere}`;
 
   const paymentBaseFrom = `
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
     JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     WHERE sr.status IN ('Active', 'Finished')
-    ${paymentWhere}`;
+    ${paymentWhere}
+    ${paymentBranchWhere}`;
 
-  const totalExpenses = await expenseService.getTotalExpensesForExport(exportPeriod, startDate, endDate);
+  const totalExpenses = await expenseService.getTotalExpensesForExport(
+    exportPeriod,
+    startDate,
+    endDate,
+    branchId,
+  );
   const {
     reportSummary,
     summaryRow,
@@ -1442,7 +1065,9 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
     saleBaseFrom,
     saleWhere,
     saleParams,
+    saleBranchWhere,
     paymentWhereForSummary,
+    paymentBranchWhere,
     summaryParams,
     totalExpenses,
   });
@@ -1463,8 +1088,8 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
     `SELECT
        ${sqlManilaDate("sr.date_created")} AS date,
        COALESCE(SUM(CASE
-         WHEN sr.is_purchased_tank THEN ((p.initial_price + COALESCE(empty_p.initial_price, 0)) * sr.sale_quantity)
-         ELSE p.initial_price * sr.sale_quantity
+         WHEN sr.is_purchased_tank THEN ((bi.initial_price + COALESCE(empty_bi.initial_price, 0)) * sr.sale_quantity)
+         ELSE bi.initial_price * sr.sale_quantity
        END), 0)::numeric AS cogs,
        COALESCE(SUM(p.weight_class * sr.sale_quantity), 0)::numeric AS volume_kg
      ${saleBaseFrom}
@@ -1477,6 +1102,7 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
     exportPeriod,
     startDate,
     endDate,
+    branchId,
   );
   const expenseMap = new Map(
     expenseByDate.map((row) => [String(row.date), row.totalExpenses]),
@@ -1582,3 +1208,130 @@ export async function getSalesReportAnalytics(period, startDate, endDate) {
     })),
   };
 }
+
+export async function getSalesReport({
+  quickFilter = "month",
+  startDate,
+  endDate,
+  branchId = null,
+} = {}) {
+  const saleFilter = buildReportDateFilter(quickFilter, startDate, endDate, "sr.date_created");
+  const saleWhere = saleFilter.where;
+  const saleParams = [...saleFilter.params];
+  let saleBranchWhere = '';
+  if (branchId) {
+    saleBranchWhere = `AND sr.branch_id = $${saleParams.length + 1}`;
+    saleParams.push(branchId);
+  }
+
+  const saleBaseFrom = `
+    FROM sales_records sr
+    JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+    LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
+    LEFT JOIN branch_inventory empty_bi ON empty_bi.branch_id = sr.branch_id AND empty_bi.product_id = empty_p.product_id
+    LEFT JOIN (
+      SELECT sales_id FROM credit_history WHERE payment_option = 'Credit' GROUP BY sales_id
+    ) credit_sales ON credit_sales.sales_id = sr.sale_id
+    LEFT JOIN (
+      SELECT sales_id, SUM(balance_paid)::numeric AS total_paid FROM credit_history GROUP BY sales_id
+    ) pay ON pay.sales_id = sr.sale_id
+    WHERE sr.status IN ('Active', 'Finished')
+    ${saleWhere}
+    ${saleBranchWhere}`;
+
+  const totalExpenses = await expenseService.getTotalExpenses({ quickFilter, startDate, endDate, branchId });
+  const summary = await computeSalesSummaryBundle({
+    saleBaseFrom,
+    saleWhere,
+    saleParams,
+    saleBranchWhere,
+    paymentWhereForSummary: saleFilter.where.replaceAll('sr.date_created', 'ch.date_paid'),
+    paymentBranchWhere: branchId ? `AND sr.branch_id = $${saleParams.length}` : '',
+    summaryParams: saleParams,
+    totalExpenses,
+  });
+
+  const weightMix = await query(`SELECT p.brand, p.weight_class,
+      COALESCE(SUM(sr.sale_quantity), 0)::int AS units_sold,
+      COALESCE(SUM(sr.total_amount), 0)::numeric AS revenue
+    ${saleBaseFrom}
+    GROUP BY p.brand, p.weight_class
+    ORDER BY p.brand ASC, p.weight_class ASC`, saleParams);
+
+  const brandMetrics = await getBrandSalesMetrics({ quickFilter, startDate, endDate, branchId });
+
+  return {
+    brandMetrics,
+    summary: summary.reportSummary,
+    productMix: weightMix.rows.map((row) => ({
+      brand: row.brand,
+      weightClass: Number(row.weight_class),
+      unitsSold: row.units_sold,
+      revenue: Number(row.revenue),
+    })),
+  };
+}
+
+export async function getDailyMetrics({
+  quickFilter = "month",
+  startDate,
+  endDate,
+  branchId = null,
+} = {}) {
+  const saleFilter = buildReportDateFilter(quickFilter, startDate, endDate, "sr.date_created");
+  const saleParams = [...saleFilter.params];
+  let saleBranchWhere = '';
+  if (branchId) {
+    saleBranchWhere = `AND sr.branch_id = $${saleParams.length + 1}`;
+    saleParams.push(branchId);
+  }
+
+  const dailySales = await query(`SELECT
+      ${sqlManilaDate("sr.date_created")} AS date,
+      COUNT(*)::int AS orders,
+      COALESCE(SUM(sr.total_amount), 0)::numeric AS gross_income
+    FROM sales_records sr
+    JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+    WHERE sr.status IN ('Active', 'Finished')
+      ${saleFilter.where}
+      ${saleBranchWhere}
+    GROUP BY ${sqlManilaDate("sr.date_created")}
+    ORDER BY ${sqlManilaDate("sr.date_created")} ASC`, saleParams);
+
+  const expenseByDate = await expenseService.getDailyExpenseTotals({ quickFilter, startDate, endDate, branchId });
+  const expenseMap = new Map(expenseByDate.map((row) => [String(row.date), row.totalExpenses]));
+
+  return dailySales.rows.map((row) => ({
+    date: row.date,
+    orders: row.orders,
+    grossIncome: Number(row.gross_income),
+    costOfGoodsSold: 0,
+    volumeKg: 0,
+    totalExpenses: expenseMap.get(String(row.date)) || 0,
+  }));
+}
+
+export async function getReportRows(period, startDate, endDate, branchId = null) {
+  const { where, params } = buildDateFilter(period, startDate, endDate);
+  const queryParams = [...params];
+  const branchWhere = branchId ? `AND sr.branch_id = $${queryParams.length + 1}` : '';
+  if (branchId) queryParams.push(branchId);
+
+  const result = await query(`SELECT
+      sr.sale_id, sr.date_created, sr.status, sr.sale_quantity, sr.price_type,
+      sr.unit_price, sr.total_amount, sr.lpg_tank_variant,
+      c.name AS customer_name, c.location, c.phone_number,
+      p.brand, p.weight_class, bi.status AS product_status
+    FROM sales_records sr
+    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN lpg_products p ON p.product_id = sr.product_id
+    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+    WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
+      ${where}
+      ${branchWhere}
+    ORDER BY sr.date_created DESC`, queryParams);
+  return result.rows;
+}
+

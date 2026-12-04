@@ -3,15 +3,15 @@ import * as creditService from '../services/creditService.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { broadcastRealtime } from '../utils/realtime.js';
 
-export const listCreditRegister = asyncHandler(async (_req, res) => {
-  const data = await creditService.getCreditRegister();
+export const listCreditRegister = asyncHandler(async (req, res) => {
+  const data = await creditService.getCreditRegister(req.user?.branchId || null);
   res.json({ success: true, data });
 });
 
 export const getCreditSummary = [
   param('saleId').isUUID(),
   asyncHandler(async (req, res) => {
-    const data = await creditService.getCreditSummary(req.params.saleId);
+    const data = await creditService.getCreditSummary(req.params.saleId, req.user?.branchId || null);
     res.json({ success: true, data });
   }),
 ];
@@ -22,7 +22,7 @@ export const getPaymentHistory = [
     const saleId = req.params.saleId;
     const [history, summary] = await Promise.all([
       creditService.getPaymentHistory(saleId),
-      creditService.getCreditSummary(saleId),
+      creditService.getCreditSummary(saleId, req.user?.branchId || null),
     ]);
     res.json({
       success: true,

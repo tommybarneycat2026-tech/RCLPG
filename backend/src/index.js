@@ -14,6 +14,7 @@ import usersRoutes from "./routes/users.routes.js";
 import creditRoutes from "./routes/credit.routes.js";
 import expenseRoutes from "./routes/expenses.routes.js";
 import brandRoutes from "./routes/brands.routes.js";
+import branchRoutes from "./routes/branches.routes.js";
 import { createRealtimeServer } from "./utils/realtime.js";
 
 const app = express();
@@ -46,6 +47,7 @@ app.use("/api/users", usersRoutes);
 app.use("/api/credits", creditRoutes);
 app.use("/api/expenses", expenseRoutes);
 app.use("/api/brands", brandRoutes);
+app.use("/api/branches", branchRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

@@ -6,7 +6,7 @@ import { normalizeUsername } from '../utils/username.js';
 import { env } from '../config/env.js';
 
 const ADMIN_AUTH_SELECT = `
-  admin_id, name, role, status, username, password_hash, email, phone_number
+  admin_id, name, role, status, username, password_hash, email, phone_number, branch_id
 `;
 
 export async function findAdminByUsername(username) {

@@ -11,14 +11,20 @@ export default function AddMemberModal({ onClose, onCreated }) {
     role: 'Staff',
     password: '',
     confirmPassword: '',
+    branchId: '',
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [branches, setBranches] = useState([]);
   const firstFieldRef = useRef(null);
 
   useEffect(() => {
     // focus first field for accessibility
     firstFieldRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    api.getBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]));
   }, []);
 
   const validate = () => {
@@ -45,6 +51,7 @@ export default function AddMemberModal({ onClose, onCreated }) {
         phoneNumber: form.phoneNumber.trim() || null,
         role: form.role,
         password: form.password,
+        branchId: form.branchId || null,
       };
       await api.createUser(payload);
       onCreated?.();
@@ -154,6 +161,22 @@ export default function AddMemberModal({ onClose, onCreated }) {
             className="w-full rounded-xl border border-slate-200 px-3 py-2 mt-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30"
             aria-label="Confirm password"
           />
+        </div>
+        <div>
+          <label className="text-sm font-bold text-slate-700">Branch</label>
+          <select
+            value={form.branchId}
+            onChange={(e) => setForm((p) => ({ ...p, branchId: e.target.value }))}
+            className="w-full rounded-xl border border-slate-200 px-3 py-2 mt-1 text-sm"
+            aria-label="Branch"
+          >
+            <option value="">Select branch</option>
+            {branches.map((branch) => (
+              <option key={branch.branch_id} value={branch.branch_id}>
+                {branch.name}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
     </Modal>

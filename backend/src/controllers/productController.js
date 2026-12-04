@@ -20,6 +20,7 @@ export const listProducts = [
       stockTier: req.query.stockTier || "",
       includeArchived: req.query.includeArchived === "true",
       showAllInstances: req.query.allInstances === "true",
+      branchId: req.user?.branchId || null,
     });
 
     // Initial (acquisition) price is sensitive cost data — only admins may
@@ -60,7 +61,7 @@ export const createProduct = [
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
-    });
+    }, req.user?.branchId || null);
     broadcastRealtime("inventory:changed", { action: "created", resource: "product", product });
     res.status(201).json({ success: true, data: product });
   }),
@@ -86,7 +87,7 @@ export const updateProduct = [
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
-    });
+    }, req.user?.branchId || null);
     broadcastRealtime("inventory:changed", { action: "updated", resource: "product", product });
     res.json({ success: true, data: product });
   }),
@@ -95,7 +96,7 @@ export const updateProduct = [
 export const archiveProduct = [
   param("productId").notEmpty(),
   asyncHandler(async (req, res) => {
-    const product = await productService.archiveProduct(req.params.productId);
+    const product = await productService.archiveProduct(req.params.productId, req.user?.branchId || null);
     broadcastRealtime("inventory:changed", { action: "archived", resource: "product", product });
     res.json({ success: true, data: product });
   }),
@@ -110,17 +111,17 @@ export const deleteProduct = [
   }),
 ];
 
-export const weeklySummary = asyncHandler(async (_req, res) => {
-  const data = await productService.getWeeklyStockSummary();
+export const weeklySummary = asyncHandler(async (req, res) => {
+  const data = await productService.getWeeklyStockSummary(req.user?.branchId || null);
   res.json({ success: true, data });
 });
 
-export const brandOverview = asyncHandler(async (_req, res) => {
-  const data = await productService.getBrandInventoryOverview();
+export const brandOverview = asyncHandler(async (req, res) => {
+  const data = await productService.getBrandInventoryOverview(req.user?.branchId || null);
   res.json({ success: true, data });
 });
 
-export const lowStock = asyncHandler(async (_req, res) => {
-  const data = await productService.getLowStockProducts();
+export const lowStock = asyncHandler(async (req, res) => {
+  const data = await productService.getLowStockProducts(req.user?.branchId || null);
   res.json({ success: true, data });
 });

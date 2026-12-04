@@ -89,6 +89,7 @@ export async function listProducts({
   stockTier = "",
   includeArchived = false,
   showAllInstances = false,
+  branchId = null,
 } = {}) {
   const brandClause = brand ? `AND brand = $3` : "";
   const conditionClause =
@@ -98,20 +99,24 @@ export async function listProducts({
         ? `AND status = 'Empty Cylinder'`
         : "";
   const archivedClause = includeArchived ? `AND is_archived = TRUE` : `AND is_archived = FALSE`;
+  const branchClause = branchId ? `AND bi.branch_id = $${params.length + 1}` : '';
 
   const params = [search, `%${search}%`];
   if (brand) params.push(brand);
+  if (branchId) params.push(branchId);
 
   const result = await query(
-    `SELECT product_id, brand, weight_class, status, stock_quantity,
-            health_indicator, regular_retail, wholesale_price, initial_price,
-            is_archived, archived_at, created_at, updated_at
-     FROM lpg_products
-     WHERE ($1 = '' OR brand ILIKE $2 OR CAST(weight_class AS text) ILIKE $2 OR status ILIKE $2)
-       ${brandClause}
-       ${conditionClause}
-       ${archivedClause}
-     ORDER BY created_at ASC, product_id ASC`,
+    `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity,
+            bi.health_indicator, bi.regular_retail, bi.wholesale_price, bi.initial_price,
+            bi.is_archived, bi.archived_at, p.created_at, bi.updated_at
+     FROM lpg_products p
+     JOIN branch_inventory bi ON bi.product_id = p.product_id
+     WHERE ($1 = '' OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2)
+       ${brandClause.replace('brand', 'p.brand')}
+       ${conditionClause.replaceAll('status', 'bi.status')}
+       ${archivedClause.replaceAll('is_archived', 'bi.is_archived')}
+       ${branchClause}
+     ORDER BY p.created_at ASC, p.product_id ASC`,
     params,
   );
 
@@ -146,16 +151,20 @@ export async function listProducts({
     .map(normalizeProduct);
 }
 
-export async function getProductById(productId, client = null) {
+export async function getProductById(productId, client = null, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
-  const result = await runner(
-    `SELECT * FROM lpg_products WHERE product_id = $1`,
-    [productId],
-  );
+  const result = branchId
+    ? await runner(`SELECT p.*, bi.status, bi.stock_quantity, bi.health_indicator,
+                           bi.regular_retail, bi.wholesale_price, bi.initial_price,
+                           bi.is_archived, bi.archived_at, bi.updated_at
+                    FROM lpg_products p JOIN branch_inventory bi
+                      ON bi.product_id=p.product_id AND bi.branch_id=$2
+                    WHERE p.product_id=$1`, [productId, branchId])
+    : await runner(`SELECT p.* FROM lpg_products p WHERE p.product_id=$1`, [productId]);
   return result.rows[0] || null;
 }
 
-export async function createProduct(data) {
+export async function createProduct(data, branchId = null) {
   const health = computeHealthIndicator(data.stockQuantity);
   const productId = await generateProductId();
   // Registers the brand in the master brand list if it's new (or reuses the
@@ -164,77 +173,60 @@ export async function createProduct(data) {
   const brand = await ensureBrand(data.brand);
 
   const result = await query(
-    `INSERT INTO lpg_products
-      (product_id, brand, weight_class, status, stock_quantity, health_indicator,
-       regular_retail, wholesale_price, initial_price, is_archived, archived_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, NULL, NOW())
+    `INSERT INTO lpg_products (product_id, brand, weight_class)
+     VALUES ($1, $2, $3)
      RETURNING *`,
     [
       productId,
       brand,
       data.weightClass,
-      data.status,
-      data.stockQuantity,
-      health,
-      data.regularRetail,
-      data.wholesalePrice,
-      data.initialPrice ?? 0,
     ],
   );
-  return result.rows[0];
+  if (branchId) {
+    await query(`INSERT INTO branch_inventory
+      (branch_id, product_id, stock_quantity, health_indicator, status,
+       regular_retail, wholesale_price, initial_price, is_archived, archived_at, updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,NULL,NOW())`,
+      [branchId, productId, data.stockQuantity, health, data.status,
+       data.regularRetail, data.wholesalePrice, data.initialPrice ?? 0]);
+  }
+  return normalizeProduct({ ...result.rows[0], status:data.status, stock_quantity:data.stockQuantity,
+    health_indicator:health, regular_retail:data.regularRetail, wholesale_price:data.wholesalePrice,
+    initial_price:data.initialPrice ?? 0, is_archived:false, updated_at:new Date() });
 }
 
-export async function updateProduct(productId, data) {
-  const existing = await getProductById(productId);
+export async function updateProduct(productId, data, branchId = null) {
+  const existing = await getProductById(productId, null, branchId);
   if (!existing) throw new AppError("Product not found", 404);
 
   const stockQuantity = data.stockQuantity ?? existing.stock_quantity;
   const health = computeHealthIndicator(stockQuantity);
   const brand = data.brand ? await ensureBrand(data.brand) : null;
 
-  const result = await query(
-    `UPDATE lpg_products
-     SET brand = COALESCE($2, brand),
-         weight_class = COALESCE($3, weight_class),
-         status = COALESCE($4, status),
-         stock_quantity = $5,
-         health_indicator = $6,
-         regular_retail = COALESCE($7, regular_retail),
-         wholesale_price = COALESCE($8, wholesale_price),
-         initial_price = COALESCE($9, initial_price),
-         updated_at = NOW()
-     WHERE product_id = $1
-     RETURNING *`,
-    [
-      productId,
-      brand,
-      data.weightClass,
-      data.status,
-      stockQuantity,
-      health,
-      data.regularRetail,
-      data.wholesalePrice,
-      data.initialPrice,
-    ],
-  );
-  return result.rows[0];
+  await query(`UPDATE lpg_products
+     SET brand=COALESCE($2,brand), weight_class=COALESCE($3,weight_class)
+     WHERE product_id=$1`, [productId,brand,data.weightClass]);
+  if (branchId) {
+    await query(`UPDATE branch_inventory
+       SET status=COALESCE($3,status), stock_quantity=$4, health_indicator=$5,
+           regular_retail=COALESCE($6,regular_retail), wholesale_price=COALESCE($7,wholesale_price),
+           initial_price=COALESCE($8,initial_price), updated_at=NOW()
+       WHERE branch_id=$1 AND product_id=$2`,
+      [branchId,productId,data.status,stockQuantity,health,data.regularRetail,data.wholesalePrice,data.initialPrice]);
+  }
+  return getProductById(productId,null,branchId);
 }
 
-export async function archiveProduct(productId) {
+export async function archiveProduct(productId, branchId = null) {
   const existing = await getProductById(productId);
   if (!existing) throw new AppError("Product not found", 404);
 
-  const result = await query(
-    `UPDATE lpg_products
-     SET is_archived = TRUE,
-         archived_at = NOW(),
-         updated_at = NOW()
-     WHERE product_id = $1
-     RETURNING *`,
-    [productId],
-  );
-
-  return result.rows[0];
+  if (!branchId) throw new AppError("Branch is required", 400);
+  const result = await query(`UPDATE branch_inventory
+     SET is_archived=TRUE, archived_at=NOW(), updated_at=NOW()
+     WHERE branch_id=$1 AND product_id=$2 RETURNING *`, [branchId,productId]);
+  if (!result.rows[0]) throw new AppError("Product not found in branch",404);
+  return getProductById(productId,null,branchId);
 }
 
 export async function deleteProduct(productId) {
@@ -270,33 +262,34 @@ export async function deleteProduct(productId) {
   return deletedProduct;
 }
 
-export async function adjustStock(productId, delta, client) {
+export async function adjustStock(productId, delta, client, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
-  const product = await getProductById(productId, client);
+  const product = await getProductById(productId, client, branchId);
   if (!product) throw new AppError("Product not found", 404);
-
   const newStock = Math.max(0, product.stock_quantity + delta);
   const health = computeHealthIndicator(newStock);
-
+  if (!branchId) throw new AppError("Branch is required for stock adjustment", 400);
   const result = await runner(
-    `UPDATE lpg_products
-     SET stock_quantity = $2, health_indicator = $3, updated_at = NOW()
-     WHERE product_id = $1
+    `UPDATE branch_inventory
+     SET stock_quantity=$3, health_indicator=$4, updated_at=NOW()
+     WHERE branch_id=$1 AND product_id=$2
      RETURNING *`,
-    [productId, newStock, health],
+    [branchId, productId, newStock, health],
   );
+  if (!result.rows[0]) throw new AppError("Product not found in branch", 404);
   return result.rows[0];
 }
 
-export async function getWeeklyStockSummary() {
+export async function getWeeklyStockSummary(branchId = null) {
+  const params = branchId ? [branchId] : [];
+  const branchClause = branchId ? 'AND bi.branch_id = $1' : '';
   const result = await query(
-    `SELECT weight_class,
-            SUM(CASE WHEN status = 'Filled Tank' THEN stock_quantity ELSE 0 END)::int AS filled_stock,
-            SUM(CASE WHEN status = 'Empty Cylinder' THEN stock_quantity ELSE 0 END)::int AS empty_stock
-     FROM lpg_products
-     WHERE is_archived = FALSE
-     GROUP BY weight_class
-     ORDER BY weight_class ASC`,
+    `SELECT p.weight_class,
+            SUM(CASE WHEN bi.status = 'Filled Tank' THEN bi.stock_quantity ELSE 0 END)::int AS filled_stock,
+            SUM(CASE WHEN bi.status = 'Empty Cylinder' THEN bi.stock_quantity ELSE 0 END)::int AS empty_stock
+     FROM lpg_products p JOIN branch_inventory bi ON bi.product_id=p.product_id
+     WHERE bi.is_archived=FALSE ${branchClause}
+     GROUP BY p.weight_class ORDER BY p.weight_class ASC`, params,
   );
   return result.rows.map((row) => ({
     weight_class: row.weight_class,
@@ -306,13 +299,15 @@ export async function getWeeklyStockSummary() {
   }));
 }
 
-export async function getLowStockProducts() {
+export async function getLowStockProducts(branchId = null) {
+  const params = branchId ? [branchId] : [];
+  const branchClause = branchId ? 'AND bi.branch_id = $1' : '';
   const result = await query(
-    `SELECT product_id, brand, weight_class, status, stock_quantity, health_indicator,
-            created_at
-     FROM lpg_products
-     WHERE is_archived = FALSE
-     ORDER BY created_at ASC, product_id ASC`,
+    `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity, bi.health_indicator,
+            p.created_at, bi.updated_at
+     FROM lpg_products p JOIN branch_inventory bi ON bi.product_id=p.product_id
+     WHERE bi.is_archived = FALSE ${branchClause}
+     ORDER BY p.created_at ASC, p.product_id ASC`, params,
   );
 
   return selectCanonicalInventoryProducts(result.rows)
@@ -330,12 +325,15 @@ export async function getLowStockProducts() {
     .map(normalizeProduct);
 }
 
-export async function getInventoryMetrics() {
+export async function getInventoryMetrics(branchId = null) {
+  const params = branchId ? [branchId] : [];
+  const branchClause = branchId ? 'AND bi.branch_id = $1' : '';
   const result = await query(
-    `SELECT product_id, brand, weight_class, status, stock_quantity, created_at
-     FROM lpg_products
-     WHERE is_archived = FALSE
-     ORDER BY created_at ASC, product_id ASC`,
+    `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity, p.created_at
+     FROM lpg_products p
+     JOIN branch_inventory bi ON bi.product_id=p.product_id
+     WHERE bi.is_archived = FALSE ${branchClause}
+     ORDER BY p.created_at ASC, p.product_id ASC`, params,
   );
 
   const canonicalProducts = selectCanonicalInventoryProducts(result.rows);
@@ -347,79 +345,69 @@ export async function getInventoryMetrics() {
     },
     { total_filled: 0, total_empty: 0 },
   );
-
   return totals;
 }
 
-export async function findEmptyProduct(brand, weightClass, client = null) {
+export async function findEmptyProduct(brand, weightClass, client = null, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
+  const params = branchId ? [brand, weightClass, branchId] : [brand, weightClass];
+  const branchClause = branchId ? 'AND bi.branch_id=$3' : '';
   const result = await runner(
-    `SELECT * FROM lpg_products
-     WHERE brand = $1 AND weight_class = $2 AND status = 'Empty Cylinder' AND is_archived = FALSE
-     ORDER BY created_at ASC, product_id ASC`,
-    [brand, weightClass],
+    `SELECT p.*, bi.status, bi.stock_quantity, bi.health_indicator,
+            bi.regular_retail, bi.wholesale_price, bi.initial_price,
+            bi.is_archived, bi.archived_at, bi.updated_at
+     FROM lpg_products p
+     JOIN branch_inventory bi ON bi.product_id=p.product_id
+     WHERE p.brand=$1 AND p.weight_class=$2
+       AND bi.status='Empty Cylinder' AND bi.is_archived=FALSE ${branchClause}
+     ORDER BY p.created_at ASC, p.product_id ASC`, params,
   );
   return selectCanonicalInventoryProducts(result.rows)[0] || null;
 }
 
 export async function executeTankSwap(
-  { filledProductId, emptyBrand, quantity },
+  { filledProductId, emptyBrand, quantity, branchId },
   client,
 ) {
-  const filled = await getProductById(filledProductId, client);
+  const filled = await getProductById(filledProductId, client, branchId);
   if (!filled) throw new AppError("Product not found", 404);
   if (filled.status !== "Filled Tank") {
     throw new AppError("Sale product must be a filled tank", 400);
   }
 
-  const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client);
-  if (!empty) {
-    throw new AppError(
-      `No empty cylinder inventory found for ${emptyBrand} ${filled.weight_class}kg`,
-      400,
-    );
-  }
+  const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client, branchId);
+  if (!empty) throw new AppError(`No empty cylinder inventory found for ${emptyBrand} ${filled.weight_class}kg`, 400);
 
-  if (quantity > filled.stock_quantity) {
-    throw new AppError(
-      `Insufficient filled stock. Available: ${filled.stock_quantity}, requested: ${quantity}`,
-      400,
-    );
-  }
-
-  await adjustStock(filledProductId, -quantity, client);
-  await adjustStock(empty.product_id, quantity, client);
+  await adjustStock(filledProductId, -quantity, client, branchId);
+  await adjustStock(empty.product_id, quantity, client, branchId);
 
   return { filled, empty };
 }
 
 export async function reverseTankSwap(
-  { filledProductId, emptyBrand, quantity },
+  { filledProductId, emptyBrand, quantity, branchId },
   client,
 ) {
-  const filled = await getProductById(filledProductId, client);
+  const filled = await getProductById(filledProductId, client, branchId);
   if (!filled) throw new AppError("Product not found", 404);
 
-  const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client);
-  if (!empty) {
-    throw new AppError(
-      `Cannot reverse swap: no empty cylinder record for ${emptyBrand} ${filled.weight_class}kg`,
-      400,
-    );
-  }
+  const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client, branchId);
+  if (!empty) throw new AppError(`Cannot reverse swap: no empty cylinder record for ${emptyBrand} ${filled.weight_class}kg`, 400);
 
-  await adjustStock(filledProductId, quantity, client);
-  await adjustStock(empty.product_id, -quantity, client);
+  await adjustStock(filledProductId, quantity, client, branchId);
+  await adjustStock(empty.product_id, -quantity, client, branchId);
 
   return { filled, empty };
 }
 
-export async function getBrandInventoryOverview() {
+export async function getBrandInventoryOverview(branchId = null) {
+  const params = branchId ? [branchId] : [];
+  const branchClause = branchId ? 'AND bi.branch_id = $1' : '';
   const result = await query(
-    `SELECT brand, weight_class, status, stock_quantity, created_at
-     FROM lpg_products
-     WHERE is_archived = FALSE
-     ORDER BY brand ASC, created_at ASC, product_id ASC`,
+    `SELECT p.brand, p.weight_class, bi.status, bi.stock_quantity, p.created_at
+     FROM lpg_products p JOIN branch_inventory bi ON bi.product_id=p.product_id
+     WHERE bi.is_archived = FALSE ${branchClause}
+     ORDER BY p.brand ASC, p.created_at ASC, p.product_id ASC`, params,
   );
 
   const canonicalProducts = selectCanonicalInventoryProducts(result.rows);
@@ -428,18 +416,14 @@ export async function getBrandInventoryOverview() {
       acc[product.brand] = { brand: product.brand, total_filled: 0, total_empty: 0 };
     }
 
-    if (product.status === "Filled Tank") acc[product.brand].total_filled += Number(product.stock_quantity || 0);
-    if (product.status === "Empty Cylinder") acc[product.brand].total_empty += Number(product.stock_quantity || 0);
+    if (product.status === "Filled Tank") {
+      acc[product.brand].total_filled += Number(product.stock_quantity || 0);
+    } else if (product.status === "Empty Cylinder") {
+      acc[product.brand].total_empty += Number(product.stock_quantity || 0);
+    }
 
     return acc;
   }, {});
 
-  return Object.values(grouped)
-    .sort((left, right) => String(left.brand).localeCompare(String(right.brand)))
-    .map((row) => ({
-      brand: row.brand,
-      total_filled: row.total_filled,
-      total_empty: row.total_empty,
-      total_combined: row.total_filled + row.total_empty,
-    }));
+  return Object.values(grouped).sort((a, b) => a.brand.localeCompare(b.brand));
 }

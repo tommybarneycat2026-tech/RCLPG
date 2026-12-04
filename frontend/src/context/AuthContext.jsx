@@ -16,6 +16,8 @@ function scheduleMidnightLogout(onExpire) {
 export function AuthProvider({ children }) {
   const [admin, setAdmin] = useState(getStoredAdmin());
   const [loading, setLoading] = useState(true);
+  const [branches, setBranches] = useState([]);
+  const [selectedBranchId, setSelectedBranchId] = useState(() => localStorage.getItem('rclpg_selected_branch_id') || '');
 
   const logout = () => {
     clearSession();
@@ -97,6 +99,19 @@ export function AuthProvider({ children }) {
     };
   }, [admin?.adminId]);
 
+  useEffect(() => {
+    if (isAdministratorRole(admin?.role) && getToken()) {
+      api.getBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]));
+    }
+  }, [admin?.role]);
+
+  const switchBranch = (branchId) => {
+    const next = branchId || '';
+    setSelectedBranchId(next);
+    if (next) localStorage.setItem('rclpg_selected_branch_id', next);
+    else localStorage.removeItem('rclpg_selected_branch_id');
+  };
+
   const value = useMemo(
     () => ({
       admin,
@@ -111,6 +126,9 @@ export function AuthProvider({ children }) {
       },
       refreshAdmin,
       logout,
+      branches,
+      selectedBranchId,
+      switchBranch,
     }),
     [admin, loading]
   );

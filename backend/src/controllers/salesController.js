@@ -21,6 +21,7 @@ export const listSales = [
       dateFilter: req.query.dateFilter || "",
       customerName: req.query.customerName || "",
       productFilter: req.query.productFilter || "",
+      branchId: req.user?.branchId || null,
     });
     res.json({ success: true, ...result });
   }),
@@ -69,6 +70,7 @@ export const createSale = [
       purchaseTank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       is_purchased_tank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       emptyTankProductId: req.body.emptyTankProductId,
+      branchId: req.user?.branchId || null,
     });
     broadcastRealtime("sales:changed", { action: "created", sale });
     broadcastRealtime("inventory:changed", { action: "stock-updated", resource: "sale", sale });

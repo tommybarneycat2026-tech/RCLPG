@@ -31,26 +31,26 @@ export async function getRemainingCredit(saleId, saleTotal, client = null) {
 }
 
 export async function createPaymentRecord(
-  { saleId, paymentOption, balancePaid },
+  { saleId, paymentOption, balancePaid, branchId },
   client = null
 ) {
   const runner = client ? client.query.bind(client) : query;
   const result = await runner(
-    `INSERT INTO credit_history (sales_id, payment_option, balance_paid)
-     VALUES ($1, $2, $3)
+    `INSERT INTO credit_history (sales_id, payment_option, balance_paid, branch_id)
+     VALUES ($1, $2, $3, $4)
      RETURNING *`,
-    [saleId, paymentOption, balancePaid]
+    [saleId, paymentOption, balancePaid, branchId]
   );
   return result.rows[0];
 }
 
 export async function createInitialCreditRecord(
-  { saleId, paymentMethod, totalAmount, initialPayment = 0 },
+  { saleId, paymentMethod, totalAmount, initialPayment = 0, branchId },
   client
 ) {
   if (paymentMethod === 'Fully Paid') {
     return createPaymentRecord(
-      { saleId, paymentOption: 'Fully Paid', balancePaid: totalAmount },
+      { saleId, paymentOption: 'Fully Paid', balancePaid: totalAmount, branchId },
       client
     );
   }
@@ -70,6 +70,7 @@ export async function createInitialCreditRecord(
     saleId,
     paymentOption: 'Credit',
     balancePaid: paid,
+    branchId,
   },
   client
 );
@@ -219,7 +220,7 @@ export function sortCreditRegisterRows(rows) {
   });
 }
 
-export async function getCreditRegister() {
+export async function getCreditRegister(branchId = null) {
   const result = await query(
     `SELECT
        sr.sale_id,
@@ -232,7 +233,7 @@ export async function getCreditRegister() {
        c.phone_number,
        p.brand,
        p.weight_class,
-       p.status AS product_status,
+       bi.status AS product_status,
        COALESCE(pay.total_paid, 0)::numeric AS total_paid,
        (sr.total_amount - COALESCE(pay.total_paid, 0))::numeric AS remaining_credit,
        CASE
@@ -242,6 +243,7 @@ export async function getCreditRegister() {
      FROM sales_records sr
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
+     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      INNER JOIN (
        SELECT sales_id
        FROM credit_history
@@ -253,7 +255,9 @@ export async function getCreditRegister() {
        FROM credit_history
        GROUP BY sales_id
      ) pay ON pay.sales_id = sr.sale_id
-     WHERE sr.status IN ('Active', 'Finished')`
+     WHERE sr.status IN ('Active', 'Finished')
+       ${branchId ? 'AND sr.branch_id = $1' : ''}`,
+    branchId ? [branchId] : [],
   );
 
   return sortCreditRegisterRows(result.rows).map((row) => ({
@@ -265,7 +269,7 @@ export async function getCreditRegister() {
   }));
 }
 
-export async function getCreditSummary(saleId) {
+export async function getCreditSummary(saleId, branchId = null) {
   const result = await query(
     `SELECT
        sr.sale_id,
@@ -275,12 +279,14 @@ export async function getCreditSummary(saleId) {
        c.phone_number,
        p.brand,
        p.weight_class,
-       p.status AS product_status
+       bi.status AS product_status
      FROM sales_records sr
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
-     WHERE sr.sale_id = $1`,
-    [saleId]
+     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+     WHERE sr.sale_id = $1
+       ${branchId ? 'AND sr.branch_id = $2' : ''}`,
+    branchId ? [saleId, branchId] : [saleId]
   );
 
   const sale = result.rows[0];
@@ -310,3 +316,4 @@ export async function deleteCreditHistoryForSale(saleId, client) {
   const runner = client.query.bind(client);
   await runner(`DELETE FROM credit_history WHERE sales_id = $1`, [saleId]);
 }
+

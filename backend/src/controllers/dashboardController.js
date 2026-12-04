@@ -7,14 +7,14 @@ import * as expenseService from "../services/expenseService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { toManilaDateISO } from "../utils/timezone.js";
 
-export const getMetrics = asyncHandler(async (_req, res) => {
+export const getMetrics = asyncHandler(async (req, res) => {
   // Brand-level sales distribution now lives inside the Sales Report
   // section (admin-only, filter-aware) instead of the general dashboard
   // metrics payload that every authenticated user (including staff) reads.
   const [salesMetrics, inventoryMetrics, lowStock] = await Promise.all([
-    salesService.getDashboardSalesMetrics(),
-    productService.getInventoryMetrics(),
-    productService.getLowStockProducts(),
+    salesService.getDashboardSalesMetrics(req.user?.branchId || null),
+    productService.getInventoryMetrics(req.user?.branchId || null),
+    productService.getLowStockProducts(req.user?.branchId || null),
   ]);
 
   res.json({
@@ -39,7 +39,7 @@ export const exportReport = [
   q("endDate").optional().isISO8601(),
   asyncHandler(async (req, res) => {
     const { format, period, startDate, endDate } = req.query;
-    const rows = await salesService.getReportRows(period, startDate, endDate);
+    const rows = await salesService.getReportRows(period, startDate, endDate, req.user?.branchId || null);
 
     if (rows.length === 0) {
       return res
@@ -84,6 +84,7 @@ export const getSalesReport = [
       quickFilter: req.query.quickFilter || "month",
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      branchId: req.user?.branchId || null,
     });
     res.json({ success: true, data });
   }),
@@ -100,6 +101,7 @@ export const getDailyMetrics = [
       quickFilter: req.query.quickFilter || "month",
       startDate: req.query.startDate,
       endDate: req.query.endDate,
+      branchId: req.user?.branchId || null,
     });
     res.json({ success: true, data });
   }),
@@ -115,12 +117,12 @@ export const downloadSalesLog = [
     const exportPeriod = period === 'today' ? 'current_day' : period;
     const rows =
       format === 'pdf' || !format
-        ? await salesService.getSalesLogPdfRows(exportPeriod, startDate, endDate)
-        : await salesService.getReportRows(exportPeriod, startDate, endDate);
+        ? await salesService.getSalesLogPdfRows(exportPeriod, startDate, endDate, req.user?.branchId || null)
+        : await salesService.getReportRows(exportPeriod, startDate, endDate, req.user?.branchId || null);
 
     const analytics =
       format === 'pdf' || !format
-        ? await salesService.getSalesReportAnalytics(exportPeriod, startDate, endDate)
+        ? await salesService.getSalesReportAnalytics(exportPeriod, startDate, endDate, req.user?.branchId || null)
         : null;
 
     const title = 'RCLPG Customer & Sales Log';
@@ -156,7 +158,7 @@ export const downloadSalesReport = [
       return res.status(400).json({ success: false, message: 'Start and end dates are required for custom range' });
     }
 
-    const analytics = await salesService.getSalesReportAnalytics(period, startDate, endDate);
+    const analytics = await salesService.getSalesReportAnalytics(period, startDate, endDate, req.user?.branchId || null);
 
     const periodLabels = {
       today: 'Today',
@@ -201,7 +203,7 @@ export const downloadCreditLog = [
   q('endDate').optional().isISO8601(),
   asyncHandler(async (req, res) => {
     const { period, startDate, endDate } = req.query;
-    const rows = await creditService.getCreditRegister();
+    const rows = await creditService.getCreditRegister(req.user?.branchId || null);
     let filtered = rows;
     if (period === 'daily' && startDate) {
       filtered = rows.filter((r) => toManilaDateISO(r.date_created) === startDate);
@@ -241,7 +243,7 @@ export const downloadExpenseLog = [
       return res.status(400).json({ success: false, message: 'Start and end dates are required for custom range' });
     }
 
-    const rows = await expenseService.getExpensesForExport(period, startDate, endDate);
+    const rows = await expenseService.getExpensesForExport(period, startDate, endDate, req.user?.branchId || null);
     const buffer = await reportService.buildExpenseLogPdfBuffer(rows, 'RCLPG Expense Log', req.user?.name);
     const filenameBase = `RCLPG_Expense_Log_${Date.now()}`;
 
