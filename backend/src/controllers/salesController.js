@@ -3,6 +3,7 @@ import * as salesService from "../services/salesService.js";
 import { PRICE_TYPES, PAYMENT_METHODS } from "../utils/constants.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { broadcastRealtime } from "../utils/realtime.js";
+import { isAdministratorRole } from "../utils/roles.js";
 
 export const listSales = [
   q("search").optional().isString(),
@@ -70,7 +71,9 @@ export const createSale = [
       purchaseTank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       is_purchased_tank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       emptyTankProductId: req.body.emptyTankProductId,
-      branchId: req.user?.branchId || null,
+      branchId: isAdministratorRole(req.admin?.role)
+        ? (req.body.branchId || req.user?.branchId || null)
+        : (req.user?.branchId || null),
     });
     broadcastRealtime("sales:changed", { action: "created", sale });
     broadcastRealtime("inventory:changed", { action: "stock-updated", resource: "sale", sale });

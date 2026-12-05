@@ -287,6 +287,20 @@ export const api = {
     const filename = match?.[1] || `RCLPG_Expense_Log_${Date.now()}.pdf`;
     return { blob, filename };
   },
+  getUtilities: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/utilities${qs ? `?${qs}` : ""}`);
+  },
+  createUtility: (body) => request("/utilities", { method: "POST", body: JSON.stringify(body) }),
+  updateUtility: (utilityId, body) => request(`/utilities/${utilityId}`, { method: "PUT", body: JSON.stringify(body) }),
+  archiveUtility: (utilityId) => request(`/utilities/${utilityId}`, { method: "DELETE" }),
+  getUtilitySales: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/utilities/sales${qs ? `?${qs}` : ""}`);
+  },
+  createUtilitySale: (body) => request("/utilities/sales", { method: "POST", body: JSON.stringify(body) }),
+  updateUtilitySale: (saleId, body) => request(`/utilities/sales/${saleId}`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteUtilitySale: (saleId) => request(`/utilities/sales/${saleId}`, { method: "DELETE" }),
   getBranches: () => request("/branches"),
   createBranch: (body) => request("/branches", { method: "POST", body: JSON.stringify(body) }),
   updateBranch: (branchId, body) => request(`/branches/${branchId}`, { method: "PUT", body: JSON.stringify(body) }),

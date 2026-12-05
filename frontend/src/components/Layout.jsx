@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import StaffProfileModal from "./StaffProfileModal";
 import Logo from "../../RCLPG_Logo.jpg";
+import { DesktopSalesLogNavDropdown, MobileSalesLogNavDropdown } from "./SalesLogNavDropdown";
 
 const navClass = ({ isActive }) =>
   `px-4 py-2.5 text-sm rounded-xl transition ${
@@ -47,17 +48,15 @@ export default function Layout({ children }) {
               </div>
             </div>
 
-            <div className="hidden xl:flex space-x-1 items-center" aria-label="Main Navigation">
-              <nav>
+            <div className="hidden xl:flex items-center" aria-label="Main Navigation">
+              <nav className="inline-flex items-center space-x-1">
                 <NavLink to="/dashboard" className={navClass} end>
                   Dashboard & Sales
                 </NavLink>
                 <NavLink to="/inventory" className={navClass}>
                   Inventory Catalog
                 </NavLink>
-                <NavLink to="/sales-log" className={navClass}>
-                  Customer & Sales Log
-                </NavLink>
+                <DesktopSalesLogNavDropdown navClass={navClass} />
                 <NavLink to="/credit-logs" className={navClass}>
                   Credit Logs
                 </NavLink>
@@ -157,13 +156,7 @@ export default function Layout({ children }) {
               >
                 Inventory Catalog
               </Link>
-              <Link
-                to="/sales-log"
-                className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
-                onClick={() => setMobileOpen(false)}
-              >
-                Customer & Sales Log
-              </Link>
+              <MobileSalesLogNavDropdown onNavigate={() => setMobileOpen(false)} />
               <Link
                 to="/credit-logs"
                 className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"

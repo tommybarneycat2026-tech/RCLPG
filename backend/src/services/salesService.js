@@ -491,6 +491,7 @@ export async function getSaleById(saleId) {
      FROM sales_records sr
      JOIN customers c ON c.customer_id = sr.customer_id
      JOIN lpg_products p ON p.product_id = sr.product_id
+     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = sr.product_id
      LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
      LEFT JOIN branch_inventory empty_bi ON empty_bi.branch_id = sr.branch_id AND empty_bi.product_id = empty_p.product_id
      WHERE sr.sale_id = $1`,
@@ -616,18 +617,25 @@ export async function createSale(payload) {
       payload.is_purchased_tank ?? payload.purchaseTank ?? false;
 
     let customer;
+    let effectiveBranchId;
+
     if (payload.customerId) {
       customer = await customerService.getCustomerById(payload.customerId, client, payload.branchId);
       if (!customer) {
-        throw new AppError("Selected customer not found", 404);
+        throw new AppError("Selected customer not found in your branch", 404);
       }
+      effectiveBranchId = customer.branch_id;
     } else {
+      if (!payload.branchId) {
+        throw new AppError("Select a specific branch before recording a walk-in sale", 400);
+      }
+      effectiveBranchId = payload.branchId;
       customer = await customerService.createCustomer(
         {
           name: payload.customerName,
           location: payload.location,
           phoneNumber: payload.phoneNumber,
-          branchId: payload.branchId,
+          branchId: effectiveBranchId,
         },
         client,
       );
@@ -658,7 +666,7 @@ export async function createSale(payload) {
         lpgTankVariant: payload.lpgTankVariant,
         purchaseTank: isPurchasedTank,
         emptyTankProductId: payload.emptyTankProductId || null,
-        branchId: payload.branchId,
+        branchId: effectiveBranchId,
       },
       client,
     );
@@ -678,7 +686,7 @@ export async function createSale(payload) {
         lpgTankVariant,
         isPurchasedTank,
         payload.emptyTankProductId || null,
-        payload.branchId,
+        effectiveBranchId,
       ],
     );
 
@@ -690,7 +698,7 @@ export async function createSale(payload) {
         paymentMethod,
         totalAmount,
         initialPayment: payload.initialPayment,
-        branchId: payload.branchId,
+        branchId: effectiveBranchId,
       },
       client,
     );

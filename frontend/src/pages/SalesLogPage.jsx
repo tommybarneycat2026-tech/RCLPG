@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, formatCurrency } from "../api/client";
 import { formatDateLocale } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
@@ -14,6 +15,7 @@ import { subscribeRealtime } from "../utils/realtime";
 import { getSalesEntrySummary } from "../utils/salesTable";
 import useIsMobile from "../hooks/useIsMobile";
 import useDebounce from "../hooks/useDebounce";
+import UtilitySalesView from "../components/UtilitySalesView";
 
 export default function SalesLogPage() {
   const { showToast } = useToast();
@@ -50,7 +52,6 @@ export default function SalesLogPage() {
   const [sortConfig, setSortConfig] = useState({ field: "log_date", direction: "desc" });
   const [page, setPage] = useState(1);
   const [mobileDetail, setMobileDetail] = useState(null);
-  const [activeView, setActiveView] = useState("sales");
   const [customerSearchInput, setCustomerSearchInput] = useState("");
   const customerSearchFilter = useDebounce(customerSearchInput, 400);
   const [customerSort, setCustomerSort] = useState({ field: "name", direction: "asc" });
@@ -62,6 +63,10 @@ export default function SalesLogPage() {
   const [customerEditForm, setCustomerEditForm] = useState({ name: "", location: "", phoneNumber: "" });
   const isMobile = useIsMobile();
   const pageSize = 10;
+
+  const [searchParams] = useSearchParams();
+  const viewParam = searchParams.get("view");
+  const activeView = ["sales", "utilities", "customers"].includes(viewParam) ? viewParam : "sales";
 
   const selectedSale = sales.find((s) => s.sale_id === selectedSaleId);
 
@@ -549,27 +554,6 @@ export default function SalesLogPage() {
 
   return (
     <div className="space-y-6">
-      <div className="w-full sm:w-fit rounded-xl border border-slate-200 bg-white p-1 flex" role="tablist" aria-label="Sales page views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === "sales"}
-          onClick={() => setActiveView("sales")}
-          className={`flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold transition ${activeView === "sales" ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-        >
-          Sales Logs
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === "customers"}
-          onClick={() => setActiveView("customers")}
-          className={`flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold transition ${activeView === "customers" ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-        >
-          Customer List
-        </button>
-      </div>
-
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
         {activeView === "sales" && (
           <>
@@ -922,6 +906,10 @@ export default function SalesLogPage() {
               </>
             )}
           </>
+        )}
+
+        {activeView === "utilities" && (
+          <UtilitySalesView />
         )}
 
         {activeView === "customers" && (

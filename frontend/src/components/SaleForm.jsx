@@ -66,6 +66,9 @@ export default function SaleForm({
   description = "Inventory base price loads automatically but can be edited manually",
   compact = false,
   showPaymentMethod = true,
+  branches = [],
+  selectedBranchId = "",
+  onBranchChange,
 }) {
   const { showToast } = useToast();
   const [mode, setMode] = useState(
@@ -99,6 +102,7 @@ export default function SaleForm({
   const [lpgTankVariant, setLpgTankVariant] = useState(
     initialValues?.lpgTankVariant || brands[0] || "Regasco",
   );
+  const [branchId, setBranchId] = useState(initialValues?.branchId || selectedBranchId || "");
 
   const productStatus = isFilled ? "Filled Tank" : "Empty Cylinder";
 
@@ -209,6 +213,7 @@ export default function SaleForm({
     setCustomerName(selected.name || "");
     setLocation(selected.location || "");
     setPhoneNumber(selected.phone_number || "");
+    setBranchId(selected.branch_id || "");
   }, [mode, customerId, customers]);
 
   const selectedProduct = filteredProducts.find(
@@ -358,6 +363,10 @@ export default function SaleForm({
       showToast("Validation Error", "Please select a customer.", "error");
       return;
     }
+    if (!branchId) {
+      showToast("Validation Error", "Please select a branch.", "error");
+      return;
+    }
 
     onSubmit({
       customerId: mode === "existing" ? customerId : undefined,
@@ -383,6 +392,7 @@ export default function SaleForm({
       filledTankInitialPrice: purchaseTank ? filledTankInitialPrice : undefined,
       emptyTankUnitPrice: purchaseTank ? emptyTankUnitPrice : undefined,
       filledTankUnitPrice: purchaseTank ? filledTankUnitPrice : undefined,
+      branchId,
     });
   };
 
@@ -407,7 +417,11 @@ export default function SaleForm({
               type="radio"
               name="customerMode"
               checked={mode === "existing"}
-              onChange={() => setMode("existing")}
+              onChange={() => {
+                setMode("existing");
+                const selected = customers.find((customer) => customer.customer_id === customerId);
+                setBranchId(selected?.branch_id || "");
+              }}
             />
             Existing Customer
           </label>
@@ -416,11 +430,44 @@ export default function SaleForm({
               type="radio"
               name="customerMode"
               checked={mode === "new"}
-              onChange={() => setMode("new")}
+              onChange={() => {
+                setMode("new");
+                const nextBranchId = selectedBranchId || "";
+                setBranchId(nextBranchId);
+                onBranchChange?.(nextBranchId);
+              }}
             />
             New Customer
           </label>
         </fieldset>
+
+        <div>
+          <label htmlFor="sale-branch" className="block text-xs font-bold uppercase text-slate-500 mb-1">Branch</label>
+          {mode === "existing" ? (
+            <input
+              id="sale-branch"
+              value={branches.find((branch) => branch.branch_id === branchId)?.name || customers.find((customer) => customer.customer_id === customerId)?.branch_name || ""}
+              readOnly
+              className="w-full text-sm p-3 border border-slate-200 rounded-xl bg-slate-50 text-slate-600"
+            />
+          ) : (
+            <select
+              id="sale-branch"
+              value={branchId}
+              onChange={(event) => {
+                setBranchId(event.target.value);
+                onBranchChange?.(event.target.value);
+              }}
+              required
+              className="w-full text-sm p-3 border border-slate-200 rounded-xl"
+            >
+              <option value="">Select Branch</option>
+              {branches.map((branch) => (
+                <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
+              ))}
+            </select>
+          )}
+        </div>
 
         {mode === "existing" ? (
           <div>

@@ -8,6 +8,7 @@ import Modal from "../components/Modal";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
 import BrandAutocomplete from "../components/BrandAutocomplete";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
+import UtilitiesInventory from "../components/UtilitiesInventory";
 import useIsMobile from "../hooks/useIsMobile";
 
 const WEIGHTS = [2.7, 5, 11, 22, 50];
@@ -151,6 +152,7 @@ export default function InventoryPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inventoryRefreshKey, setInventoryRefreshKey] = useState(0);
+  const [catalogView, setCatalogView] = useState("lpg");
   const [mobileDetail, setMobileDetail] = useState(null);
   const isMobile = useIsMobile();
 
@@ -405,8 +407,25 @@ export default function InventoryPage() {
 
   if (loading && !products.length) return <LoadingSpinner />;
 
+  if (catalogView === "utilities") {
+    return (
+      <div className="space-y-6">
+        <div className="w-full sm:w-fit rounded-xl border border-slate-200 bg-white p-1 flex" role="tablist" aria-label="Inventory catalog">
+          <button type="button" role="tab" aria-selected={false} onClick={() => setCatalogView("lpg")} className="flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100">LPG Tanks</button>
+          <button type="button" role="tab" aria-selected={true} onClick={() => setCatalogView("utilities")} className="flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold bg-red-600 text-white">Utilities</button>
+        </div>
+        <UtilitiesInventory />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      <div className="w-full sm:w-fit rounded-xl border border-slate-200 bg-white p-1 flex" role="tablist" aria-label="Inventory catalog">
+        <button type="button" role="tab" aria-selected={true} onClick={() => setCatalogView("lpg")} className="flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold bg-red-600 text-white">LPG Tanks</button>
+        <button type="button" role="tab" aria-selected={false} onClick={() => setCatalogView("utilities")} className="flex-1 sm:flex-none rounded-lg px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100">Utilities</button>
+      </div>
+
       <BrandInventoryOverview refreshKey={inventoryRefreshKey} />
 
       <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">

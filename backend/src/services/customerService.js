@@ -11,12 +11,14 @@ export async function listCustomers(search = '', branchId = null, includeArchive
   }
 
   const result = await query(
-    `SELECT customer_id, name, location, phone_number, is_archived, archived_at, created_at
-     FROM customers
-     WHERE ($1 = '' OR name ILIKE $2 OR location ILIKE $2 OR phone_number ILIKE $2)
-     ${archiveClause}
-     ${branchClause}
-     ORDER BY name ASC`,
+    `SELECT c.customer_id, c.name, c.location, c.phone_number, c.branch_id, b.name AS branch_name,
+            c.is_archived, c.archived_at, c.created_at
+     FROM customers c
+     LEFT JOIN branches b ON b.branch_id = c.branch_id
+     WHERE ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2)
+     ${includeArchived ? 'AND c.is_archived = $3' : 'AND c.is_archived = $3'}
+     ${branchId ? 'AND c.branch_id = $4' : ''}
+     ORDER BY c.name ASC`,
     params
   );
   return result.rows;
@@ -35,6 +37,7 @@ export async function getCustomerById(customerId, client = null, branchId = null
 }
 
 export async function createCustomer({ name, location, phoneNumber, branchId }, client = null) {
+  if (!branchId) throw new AppError('Select a specific branch before creating a customer', 400);
   const db = client || { query };
   const result = await db.query(
     `INSERT INTO customers (name, location, phone_number, branch_id)
@@ -94,13 +97,13 @@ export async function archiveCustomer(customerId, branchId = null) {
 }
 
 export async function findOrCreateCustomer(
-  { name, location, phoneNumber, customerId },
+  { name, location, phoneNumber, customerId, branchId },
   client = null,
 ) {
   if (customerId) {
-    const existing = await getCustomerById(customerId, client);
+    const existing = await getCustomerById(customerId, client, branchId);
     if (!existing) throw new AppError('Customer not found', 404);
     return existing;
   }
-  return createCustomer({ name, location, phoneNumber }, client);
+  return createCustomer({ name, location, phoneNumber, branchId }, client);
 }

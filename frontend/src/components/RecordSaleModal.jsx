@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { subscribeRealtime } from "../utils/realtime";
 import Modal from "./Modal";
 import SaleForm from "./SaleForm";
@@ -12,6 +13,7 @@ function productLabel(product) {
 
 export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const { showToast } = useToast();
+  const { branches, selectedBranchId, isAdministrator, admin } = useAuth();
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +56,10 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     };
   }, [loadData, open]);
 
+  const availableBranches = isAdministrator
+    ? branches
+    : (admin?.branchId ? [{ branch_id: admin.branchId, name: "Assigned Branch" }] : []);
+
   const brands = useMemo(
     () => [...new Set(products.map((p) => p.brand))],
     [products],
@@ -69,6 +75,9 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
           phone_number: payload.phoneNumber,
         };
 
+    const associatedBranchId = payload.branchId || (payload.customerId ? customer?.branch_id : selectedBranchId);
+    const branchName = availableBranches.find((branch) => branch.branch_id === associatedBranchId)?.name;
+
     setConfirmSale({
       ...payload,
       productLabel: product
@@ -77,6 +86,8 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
       customerName: customer?.name || payload.customerName,
       location: payload.location,
       phoneNumber: customer?.phone_number || payload.phoneNumber,
+      branchId: associatedBranchId || null,
+      branchName: branchName || "Selected Branch",
       total: payload.quantity * payload.unitPrice,
     });
   };
@@ -112,6 +123,8 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
             onSubmit={handleSaveRequest}
             compact
             submitLabel="Review & Save Sale"
+            branches={availableBranches}
+            selectedBranchId={isAdministrator ? selectedBranchId : (admin?.branchId || "")}
           />
         )}
       </Modal>
@@ -141,6 +154,10 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
           }
         >
           <dl className="text-sm space-y-2">
+            <div className="flex justify-between">
+              <dt className="text-slate-500">Branch</dt>
+              <dd className="font-semibold">{confirmSale.branchName}</dd>
+            </div>
             <div className="flex justify-between">
               <dt className="text-slate-500">Customer</dt>
               <dd className="font-semibold">{confirmSale.customerName}</dd>
