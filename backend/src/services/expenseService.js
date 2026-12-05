@@ -41,7 +41,7 @@ export async function getExpenseById(expensesId) {
   return result.rows[0] || null;
 }
 
-export async function updateExpense(expensesId, { expenses, amount, date }) {
+export async function updateExpense(expensesId, { expenses, amount, date, branchId }) {
   const existing = await getExpenseById(expensesId);
   if (!existing) throw new AppError("Expense not found", 404);
 
@@ -57,14 +57,16 @@ export async function updateExpense(expensesId, { expenses, amount, date }) {
     `UPDATE expenses
      SET expenses = COALESCE($2, expenses),
          amount = COALESCE($3, amount),
-         date = COALESCE($4, date)
+         date = COALESCE($4, date),
+         branch_id = COALESCE($5, branch_id)
      WHERE expenses_id = $1
-     RETURNING expenses_id, expenses, amount, date`,
+     RETURNING expenses_id, expenses, amount, date, branch_id`,
     [
       expensesId,
       trimmed ?? null,
       amount != null ? Number(amount).toFixed(2) : null,
       date ?? null,
+      branchId ?? null,
     ],
   );
   return result.rows[0];
@@ -116,8 +118,10 @@ export async function listExpenses({
   );
 
   const dataResult = await query(
-    `SELECT e.expenses_id, e.expenses, e.amount, e.date
+    `SELECT e.expenses_id, e.expenses, e.amount, e.date,
+            e.branch_id, b.name AS branch_name
      FROM expenses e
+     LEFT JOIN branches b ON b.branch_id = e.branch_id
      ${dateClause}${branchClause}
      ORDER BY e.date DESC, e.expenses_id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
@@ -248,8 +252,10 @@ export async function getExpensesForExport(period, startDate, endDate, branchId 
   if (branchId) queryParams.push(branchId);
 
   const result = await query(
-    `SELECT e.expenses_id, e.expenses, e.amount, e.date
+    `SELECT e.expenses_id, e.expenses, e.amount, e.date,
+            e.branch_id, b.name AS branch_name
      FROM expenses e
+     LEFT JOIN branches b ON b.branch_id = e.branch_id
      WHERE 1=1 ${where} ${branchClause}
      ORDER BY e.date DESC, e.expenses_id DESC`,
     queryParams,
@@ -260,5 +266,7 @@ export async function getExpensesForExport(period, startDate, endDate, branchId 
     expenses: row.expenses,
     amount: Number(row.amount),
     date: row.date,
+    branch_id: row.branch_id,
+    branch_name: row.branch_name,
   }));
 }

@@ -48,3 +48,16 @@ export const archiveCustomer = [
     res.json({ success: true, data: customer });
   }),
 ];
+
+export const getPurchaseInsights = [
+  q('page').optional().isInt({ min: 1 }),
+  q('limit').optional().isInt({ min: 1, max: 100 }),
+  asyncHandler(async (req, res) => {
+    const insights = await customerService.getPurchaseInsights({
+      page: Number(req.query.page) || 1,
+      limit: Number(req.query.limit) || 10,
+      branchId: req.user?.branchId || null,
+    });
+    res.json({ success: true, data: insights });
+  }),
+];

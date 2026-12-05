@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, formatCurrency } from "../api/client";
-import { formatDateLocale } from "../utils/dates";
+import { formatDateISO, formatDateLocale, todayISO } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import LoadingSpinner from "../components/LoadingSpinner";
@@ -16,10 +16,29 @@ import { getSalesEntrySummary } from "../utils/salesTable";
 import useIsMobile from "../hooks/useIsMobile";
 import useDebounce from "../hooks/useDebounce";
 import UtilitySalesView from "../components/UtilitySalesView";
+import CustomerPurchaseInsights from "../components/CustomerPurchaseInsights";
+
+function formatLastLpgPurchase(dateValue) {
+  if (!dateValue) return "-";
+
+  const purchaseDate = formatDateISO(dateValue);
+  const today = todayISO();
+
+  const [purchaseYear, purchaseMonth, purchaseDay] = purchaseDate.split("-").map(Number);
+  const [todayYear, todayMonth, todayDay] = today.split("-").map(Number);
+
+  const purchaseTime = Date.UTC(purchaseYear, purchaseMonth - 1, purchaseDay);
+  const todayTime = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  const daysSince = Math.max(0, Math.floor((todayTime - purchaseTime) / 86400000));
+
+  const formattedDate = formatDateLocale(dateValue);
+  if (daysSince === 0) return `${formattedDate} · Today`;
+  return `${formattedDate} (${daysSince} ${daysSince === 1 ? "day" : "days"} ago)`;
+}
 
 export default function SalesLogPage() {
   const { showToast } = useToast();
-  const { isAdministrator } = useAuth();
+  const { isAdministrator, branches, selectedBranchId } = useAuth();
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -42,6 +61,7 @@ export default function SalesLogPage() {
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [expenses, setExpenses] = useState([]);
+  const [expenseDetailTarget, setExpenseDetailTarget] = useState(null);
   const [expenseFilter, setExpenseFilter] = useState("today");
   const [expenseStartDate, setExpenseStartDate] = useState("");
   const [expenseEndDate, setExpenseEndDate] = useState("");
@@ -66,7 +86,10 @@ export default function SalesLogPage() {
 
   const [searchParams] = useSearchParams();
   const viewParam = searchParams.get("view");
-  const activeView = ["sales", "utilities", "customers"].includes(viewParam) ? viewParam : "sales";
+  const activeView = ["sales", "utilities", "customers", "expenses"].includes(viewParam) ? viewParam : "sales";
+  const showPurchaseInsightsBranches = isAdministrator
+    && (!selectedBranchId || selectedBranchId === "all")
+    && (branches?.length || 0) > 1;
 
   const selectedSale = sales.find((s) => s.sale_id === selectedSaleId);
 
@@ -464,14 +487,28 @@ export default function SalesLogPage() {
       let rightValue;
 
       if (field === "created_at") {
-        leftValue = new Date(left.created_at || 0).getTime();
-        rightValue = new Date(right.created_at || 0).getTime();
+        leftValue = left.created_at ? new Date(left.created_at).getTime() : null;
+        rightValue = right.created_at ? new Date(right.created_at).getTime() : null;
+      } else if (field === "latest_lpg_purchase_date") {
+        leftValue = left.latest_lpg_purchase_date
+          ? new Date(left.latest_lpg_purchase_date).getTime()
+          : null;
+        rightValue = right.latest_lpg_purchase_date
+          ? new Date(right.latest_lpg_purchase_date).getTime()
+          : null;
+      } else if (field === "total_lpg_bought") {
+        leftValue = Number(left.total_lpg_bought || 0);
+        rightValue = Number(right.total_lpg_bought || 0);
       } else {
         leftValue = String(left[field] || "").toLowerCase();
         rightValue = String(right[field] || "").toLowerCase();
       }
 
       if (leftValue === rightValue) return 0;
+
+      if (leftValue === null) return 1;
+      if (rightValue === null) return -1;
+
       const comparison = leftValue < rightValue ? -1 : 1;
       return direction === "asc" ? comparison : -comparison;
     });
@@ -554,7 +591,7 @@ export default function SalesLogPage() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
+      <div className={activeView === "customers" ? "" : "bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5"}>
         {activeView === "sales" && (
           <>
             <div className="border-b border-slate-100 pb-4 space-y-4">
@@ -576,16 +613,6 @@ export default function SalesLogPage() {
               <div className="flex flex-col lg:flex-row lg:items-end gap-3">
                 {isAdministrator && (
                   <div className="flex flex-wrap gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setExpenseEditTarget(null);
-                        setExpenseModalOpen(true);
-                      }}
-                      className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
-                    >
-                      Add Expenses
-                    </button>
                     <button
                       type="button"
                       onClick={() => setSaleModalOpen(true)}
@@ -886,7 +913,6 @@ export default function SalesLogPage() {
                       type="button"
                       onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                       disabled={page <= 1}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Previous
                     </button>
@@ -914,143 +940,158 @@ export default function SalesLogPage() {
 
         {activeView === "customers" && (
           <>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">Customer List</h2>
-                <p className="mt-1 text-[11px] text-slate-400">
-                  {customers.length} {customers.length === 1 ? "customer" : "customers"} total
-                </p>
-              </div>
-              <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
-                <span className="mb-1 block">Search Customer</span>
-                <input
-                  type="text"
-                  value={customerSearchInput}
-                  onChange={(e) => setCustomerSearchInput(e.target.value)}
-                  placeholder="Search by name, location, or phone"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
-                />
-              </label>
-            </div>
+            <CustomerPurchaseInsights
+              showBranchColumn={showPurchaseInsightsBranches}
+              branchFilter={selectedBranchId || "all"}
+            />
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowArchivedCustomers(false)}
-                className={`text-xs font-bold px-4 py-2.5 rounded-lg ${!showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
-              >
-                Active
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowArchivedCustomers(true)}
-                className={`text-xs font-bold px-4 py-2.5 rounded-lg ${showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
-              >
-                Archived
-              </button>
-            </div>
-
-            {isMobile ? (
-              <div className="space-y-2">
-                {pagedCustomers.map((customer) => (
-                  <button
-                    key={customer.customer_id || customer.name}
-                    type="button"
-                    onClick={() => openCustomerDetails(customer)}
-                    className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
-                  >
-                    <p className="font-bold text-slate-800">{customer.name || "-"}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      {customer.phone_number || "-"}
-                    </p>
-                  </button>
-                ))}
-                {pagedCustomers.length === 0 && (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
-                    No customers found.
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
-                <table className="w-full min-w-[480px] text-left text-xs whitespace-nowrap">
-                  <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
-                    <tr>
-                      {[
-                        { key: "name", label: "Name" },
-                        { key: "location", label: "Location" },
-                        { key: "phone_number", label: "Phone Number" },
-                        { key: "created_at", label: "Date Added" },
-                      ].map((column) => (
-                        <th
-                          key={column.key}
-                          className="p-3 cursor-pointer select-none"
-                          onClick={() => handleCustomerSort(column.key)}
-                        >
-                          <div className="inline-flex items-center gap-1">
-                            {column.label}
-                            {customerSort.field === column.key && (
-                              <span className="text-xs">
-                                {customerSort.direction === "asc" ? "▲" : "▼"}
-                              </span>
-                            )}
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="font-medium text-slate-600">
-                    {pagedCustomers.map((customer) => (
-                      <tr
-                        key={customer.customer_id || customer.name}
-                        onClick={() => openCustomerDetails(customer)}
-                        className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors cursor-pointer"
-                      >
-                        <td className="p-3 font-bold text-slate-800">
-                          {customer.name || "-"}
-                        </td>
-                        <td className="p-3">{customer.location || "-"}</td>
-                        <td className="p-3">{customer.phone_number || "-"}</td>
-                        <td className="p-3">
-                          {customer.created_at ? formatDateLocale(customer.created_at) : "-"}
-                        </td>
-                      </tr>
-                    ))}
-                    {pagedCustomers.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="text-center py-8 text-slate-400">
-                          No customers found.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {sortedCustomers.length > pageSize && (
-              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-                <button
-                  type="button"
-                  onClick={() => setCustomerPage((prev) => Math.max(prev - 1, 1))}
-                  disabled={customerPage <= 1}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Previous
-                </button>
+            <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4 ">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-2">
                 <div>
-                  Page {customerPage} of {customerTotalPages}
+                  <h2 className="text-base font-bold text-slate-900">Customer List</h2>
+                  <p className="text-xs text-slate-400">
+                    {customers.length} {customers.length === 1 ? "customer" : "customers"} total
+                  </p>
                 </div>
+                <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                  <span className="mb-1 block">Search Customer</span>
+                  <input
+                    type="text"
+                    value={customerSearchInput}
+                    onChange={(e) => setCustomerSearchInput(e.target.value)}
+                    placeholder="Search by name, location, or phone"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setCustomerPage((prev) => Math.min(prev + 1, customerTotalPages))}
-                  disabled={customerPage >= customerTotalPages}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => setShowArchivedCustomers(false)}
+                  className={`text-xs font-bold px-4 py-2.5 rounded-lg ${!showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
                 >
-                  Next
+                  Active
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowArchivedCustomers(true)}
+                  className={`text-xs font-bold px-4 py-2.5 rounded-lg ${showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
+                >
+                  Archived
                 </button>
               </div>
-            )}
+
+              {isMobile ? (
+                <div className="space-y-2">
+                  {pagedCustomers.map((customer) => (
+                    <button
+                      key={customer.customer_id || customer.name}
+                      type="button"
+                      onClick={() => openCustomerDetails(customer)}
+                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                    >
+                      <p className="font-bold text-slate-800">{customer.name || "-"}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {customer.phone_number || "-"}
+                      </p>
+                    </button>
+                  ))}
+                  {pagedCustomers.length === 0 && (
+                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                      No customers found.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+                  <table className="w-full min-w-[480px] text-left text-xs whitespace-nowrap">
+                    <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
+                      <tr>
+                        {[
+                          { key: "name", label: "Name" },
+                          { key: "location", label: "Location" },
+                          { key: "phone_number", label: "Phone Number", align: "text-right" },
+                          { key: "total_lpg_bought", label: "LPGs", align: "text-right" },
+                          { key: "latest_lpg_purchase_date", label: "Last LPG Purchase", align: "text-right" },
+                          { key: "created_at", label: "Date Added", align: "text-right" },
+                        ].map((column) => (
+                          <th
+                            key={column.key}
+                            className={`p-3 cursor-pointer select-none ${column.align || "text-left"}`}
+                            onClick={() => handleCustomerSort(column.key)}
+                          >
+                            <div className={`flex items-center gap-1 ${column.align === "text-right" ? "justify-end" : "justify-start"}`}>
+                              {column.label}
+                              {customerSort.field === column.key && (
+                                <span className="text-xs">
+                                  {customerSort.direction === "asc" ? "▲" : "▼"}
+                                </span>
+                              )}
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="font-medium text-slate-600">
+                      {pagedCustomers.map((customer) => (
+                        <tr
+                          key={customer.customer_id || customer.name}
+                          onClick={() => openCustomerDetails(customer)}
+                          className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors cursor-pointer"
+                        >
+                          <td className="p-3 font-bold text-slate-800">
+                            {customer.name || "-"}
+                          </td>
+                          <td className="p-3">{customer.location || "-"}</td>
+                          <td className="p-3 text-right">{customer.phone_number || "-"}</td>
+                          <td className="p-3 text-right font-bold">
+                            {Number(customer.total_lpg_bought || 0)}
+                          </td>
+                          <td className="p-3 text-right">
+                            {formatLastLpgPurchase(customer.latest_lpg_purchase_date)}
+                          </td>
+                          <td className="p-3 text-right">
+                            {customer.created_at ? formatDateLocale(customer.created_at) : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                      {pagedCustomers.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="text-center py-8 text-slate-400">
+                            No customers found.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {sortedCustomers.length > pageSize && (
+                <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                  <button
+                    type="button"
+                    onClick={() => setCustomerPage((prev) => Math.max(prev - 1, 1))}
+                    disabled={customerPage <= 1}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Previous
+                  </button>
+                  <div>
+                    Page {customerPage} of {customerTotalPages}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCustomerPage((prev) => Math.min(prev + 1, customerTotalPages))}
+                    disabled={customerPage >= customerTotalPages}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </section>
           </>
         )}
 
@@ -1218,337 +1259,6 @@ export default function SalesLogPage() {
           <DownloadSalesLogModal onClose={() => setDownloadModalOpen(false)} />
         )}
       </div>
-    {activeView === "sales" && (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
-      <section className="rounded-xl sm:p-1 space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Expense Overview</h3>
-            <p className="text-[11px] text-slate-400">
-              Review expenses for the selected time period.
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <select
-              value={expenseFilter}
-              onChange={(e) => setExpenseFilter(e.target.value)}
-              className="text-xs p-2.5 border border-slate-200 rounded-xl"
-            >
-              <option value="today">Today</option>
-              <option value="week">This Week</option>
-              <option value="month">This Month</option>
-              <option value="first_half">First Half (Jan-Jun)</option>
-              <option value="second_half">Second Half (Jul-Dec)</option>
-              <option value="year">This Year</option>
-              <option value="single">Custom Date</option>
-              <option value="custom">Custom Date Range</option>
-            </select>
-            {expenseFilter === "single" && (
-              <input
-                type="date"
-                value={expenseSingleDate}
-                onChange={(e) => setExpenseSingleDate(e.target.value)}
-                className="text-xs p-2.5 border border-slate-200 rounded-xl"
-              />
-            )}
-            {expenseFilter === "custom" && (
-              <div className="flex gap-2">
-                <input
-                  type="date"
-                  value={expenseStartDate}
-                  onChange={(e) => setExpenseStartDate(e.target.value)}
-                  className="text-xs p-2.5 border border-slate-200 rounded-xl"
-                />
-                <input
-                  type="date"
-                  value={expenseEndDate}
-                  onChange={(e) => setExpenseEndDate(e.target.value)}
-                  className="text-xs p-2.5 border border-slate-200 rounded-xl"
-                />
-              </div>
-            )}
-            {isAdministrator && (
-              <button
-                type="button"
-                disabled={downloadExpenseLoading}
-                onClick={handleDownloadExpenses}
-                className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-xl disabled:opacity-60"
-              >
-                {downloadExpenseLoading ? 'Downloading...' : 'Download Expenses'}
-              </button>
-            )}
-          </div>
-        </div>
-        {isMobile ? (
-          <div className="space-y-2">
-            {expenses.map((item) => (
-              <div
-                key={item.expenses_id}
-                className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm"
-              >
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Expense</p>
-                    <p className="mt-1 font-bold text-slate-800">{item.expenses}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Amount</p>
-                    <p className="mt-1 font-black text-red-600">{formatCurrency(item.amount)}</p>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[11px] text-slate-500">
-                  <span>{formatDateLocale(item.date)}</span>
-                  {isAdministrator && (
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openExpenseEditor(item)}
-                        className="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-700"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExpenseDeleteTarget(item)}
-                        className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-            {expenses.length === 0 && (
-              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
-                No expenses recorded for the selected period.
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-              <table className="w-full min-w-[480px] text-left text-xs whitespace-nowrap">
-                <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wide">
-                  <tr>
-                    <th className="p-3 text-center">Expense</th>
-                    <th className="p-3 text-center">Amount</th>
-                    <th className="p-3 text-center">Date</th>
-                    {isAdministrator && <th className="p-3 text-center">Actions</th>}
-                  </tr>
-                </thead>
-                <tbody className="font-medium text-slate-600">
-                  {expenses.map((item) => (
-                    <tr
-                      key={item.expenses_id}
-                      className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
-                    >
-                      <td className="p-3 font-bold text-slate-800 text-center">
-                        {item.expenses}
-                      </td>
-                      <td className="p-3 text-red-600 font-bold text-center">
-                        {formatCurrency(item.amount)}
-                      </td>
-                      <td className="p-3 text-center">
-                        {formatDateLocale(item.date)}
-                      </td>
-                      {isAdministrator && (
-                        <td className="p-3 text-center space-x-1">
-                          <button
-                            type="button"
-                            onClick={() => openExpenseEditor(item)}
-                            className="text-xs font-bold bg-amber-100 hover:bg-amber-500 hover:text-white px-2.5 py-1 rounded-lg"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setExpenseDeleteTarget(item)}
-                            className="text-xs font-bold bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-2.5 py-1 rounded-lg"
-                          >
-                            Delete
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                  {expenses.length === 0 && (
-                    <tr>
-                      <td colSpan={isAdministrator ? 4 : 3} className="text-center py-4 text-slate-400">
-                        No expenses recorded for the selected period.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {expensePagination.totalPages > 1 && (
-              <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
-                <button
-                  type="button"
-                  onClick={() => setExpensePage((prev) => Math.max(prev - 1, 1))}
-                  disabled={expensePagination.page <= 1}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Previous
-                </button>
-                <div>
-                  Page {expensePagination.page} of {expensePagination.totalPages}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setExpensePage((prev) => Math.min(prev + 1, expensePagination.totalPages))}
-                  disabled={expensePagination.page >= expensePagination.totalPages}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Next
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
-    </div>
-    )}
-
-    {customerDetailTarget && (
-          <Modal
-            open={true}
-            title="Customer Details"
-            onClose={() => setCustomerDetailTarget(null)}
-            footer={
-              <>
-                {!showArchivedCustomers && isAdministrator && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomerArchiveTarget(customerDetailTarget);
-                    }}
-                    className="px-4 py-2 rounded-xl text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100"
-                  >
-                    Archive
-                  </button>
-                )}
-                {isAdministrator && (
-                  <button
-                    type="button"
-                    onClick={() => openCustomerEditor(customerDetailTarget)}
-                    className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700"
-                  >
-                    Edit
-                  </button>
-                )}
-              </>
-            }
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Name</p>
-                <p className="mt-1 font-bold text-slate-800">{customerDetailTarget.name || "-"}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Location</p>
-                <p className="mt-1 text-slate-700">{customerDetailTarget.location || "-"}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Phone Number</p>
-                <p className="mt-1 text-slate-700">{customerDetailTarget.phone_number || "-"}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Date Added</p>
-                <p className="mt-1 text-slate-700">{customerDetailTarget.created_at ? formatDateLocale(customerDetailTarget.created_at) : "-"}</p>
-              </div>
-            </div>
-          </Modal>
-        )}
-
-        {customerArchiveTarget && (
-          <Modal
-            open={true}
-            title="Archive Customer"
-            onClose={() => setCustomerArchiveTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setCustomerArchiveTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={confirmCustomerArchive}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  {saving ? "Archiving..." : "Confirm Archive"}
-                </button>
-              </>
-            }
-          >
-            <p className="text-sm text-slate-600">
-              Archive <strong>{customerArchiveTarget.name}</strong>? This customer will move to the Archived list.
-            </p>
-          </Modal>
-        )}
-
-        {customerEditTarget && (
-          <Modal
-            open={true}
-            title="Edit Customer"
-            onClose={() => setCustomerEditTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setCustomerEditTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={saveCustomerEdit}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  {saving ? "Saving..." : "Save Changes"}
-                </button>
-              </>
-            }
-          >
-            <div className="space-y-3">
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                Name
-                <input
-                  type="text"
-                  value={customerEditForm.name}
-                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))}
-                  className="mt-1 w-full text-sm p-3 border border-slate-200 rounded-xl normal-case"
-                />
-              </label>
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                Location
-                <input
-                  type="text"
-                  value={customerEditForm.location}
-                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, location: e.target.value }))}
-                  className="mt-1 w-full text-sm p-3 border border-slate-200 rounded-xl normal-case"
-                />
-              </label>
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                Phone Number
-                <input
-                  type="text"
-                  value={customerEditForm.phoneNumber}
-                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
-                  className="mt-1 w-full text-sm p-3 border border-slate-200 rounded-xl normal-case"
-                />
-              </label>
-            </div>
-          </Modal>
-        )}
     </div>
   );
 }

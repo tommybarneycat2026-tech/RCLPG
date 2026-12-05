@@ -6,6 +6,7 @@ import * as customerController from '../controllers/customerController.js';
 const router = Router();
 
 router.use(authenticate);
+router.get('/purchase-insights', ...customerController.getPurchaseInsights, validate);
 router.get('/', ...customerController.listCustomers, validate);
 router.put('/:customerId', requireAdministrator, ...customerController.updateCustomer, validate);
 router.patch('/:customerId/archive', requireAdministrator, ...customerController.archiveCustomer, validate);

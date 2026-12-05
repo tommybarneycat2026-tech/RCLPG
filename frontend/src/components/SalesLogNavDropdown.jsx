@@ -5,6 +5,7 @@ const items = [
   { view: "sales", label: "Sales Logs" },
   { view: "utilities", label: "Utility Sales" },
   { view: "customers", label: "Customer List" },
+  { view: "expenses", label: "Expenses" },
 ];
 
 function Chevron({ open }) {
@@ -29,7 +30,9 @@ export function DesktopSalesLogNavDropdown({ navClass }) {
   const active = location.pathname.startsWith("/sales-log");
   const params = new URLSearchParams(location.search);
   const viewParam = params.get("view");
-  const selectedView = ["sales", "utilities", "customers"].includes(viewParam) ? viewParam : "sales";
+  const selectedView = active
+    ? (["sales", "utilities", "customers", "expenses"].includes(viewParam) ? viewParam : "sales")
+    : null;
 
   useEffect(() => setOpen(false), [location.pathname, location.search]);
 
@@ -95,7 +98,9 @@ export function MobileSalesLogNavDropdown({ onNavigate }) {
   const active = location.pathname.startsWith("/sales-log");
   const params = new URLSearchParams(location.search);
   const viewParam = params.get("view");
-  const selectedView = ["sales", "utilities", "customers"].includes(viewParam) ? viewParam : "sales";
+  const selectedView = active
+    ? (["sales", "utilities", "customers", "expenses"].includes(viewParam) ? viewParam : "sales")
+    : null;
 
   useEffect(() => setOpen(false), [location.pathname, location.search]);
 

@@ -41,7 +41,7 @@ export default function RecordExpenseModal({
     if (!open) return;
     setExpense(editingExpense?.expenses || "");
     setAmount(editingExpense ? String(editingExpense.amount) : "");
-    setBranchId(selectedBranchId || "");
+    setBranchId(editingExpense?.branch_id || selectedBranchId || "");
     setConfirmData(null);
     api
       .getExpenseCategories()
@@ -72,7 +72,7 @@ export default function RecordExpenseModal({
       );
       return;
     }
-    if (!isEditing && isAdministrator && !branchId) {
+    if (isAdministrator && !branchId) {
       showToast("Validation Error", "Please select a branch.", "error");
       return;
     }
@@ -81,7 +81,7 @@ export default function RecordExpenseModal({
       expenses: trimmed,
       amount: parsedAmount,
       date: expenseDate,
-      ...(!isEditing && { branchId }),
+      ...(isAdministrator && { branchId }),
     });
   };
 
@@ -175,7 +175,7 @@ export default function RecordExpenseModal({
             />
           </div>
 
-          {!isEditing && isAdministrator && (
+          {isAdministrator && (
             <div>
               <label
                 htmlFor="expense-branch"
@@ -210,7 +210,9 @@ export default function RecordExpenseModal({
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
+              className={`px-4 py-2 rounded-xl text-white text-sm font-bold ${
+                isEditing ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
+              }`}
             >
               {isEditing ? "Review Changes" : "Review Expense"}
             </button>
@@ -257,7 +259,7 @@ export default function RecordExpenseModal({
               <dt className="text-slate-500">Date</dt>
               <dd>{formatDisplayDate(confirmData.date)}</dd>
             </div>
-            {!isEditing && (
+            {isAdministrator && (
               <div className="flex justify-between">
                 <dt className="text-slate-500">Branch</dt>
                 <dd className="font-semibold">

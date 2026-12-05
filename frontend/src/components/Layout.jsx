@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import StaffProfileModal from "./StaffProfileModal";
 import Logo from "../../RCLPG_Logo.jpg";
 import { DesktopSalesLogNavDropdown, MobileSalesLogNavDropdown } from "./SalesLogNavDropdown";
+import { DesktopInventoryNavDropdown, MobileInventoryNavDropdown } from "./InventoryNavDropdown";
 
 const navClass = ({ isActive }) =>
   `px-4 py-2.5 text-sm rounded-xl transition ${
@@ -28,7 +29,7 @@ export default function Layout({ children }) {
     <div className="min-h-full flex flex-col">
       <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex h-24 items-center justify-between gap-4">
+          <div className="grid h-24 grid-cols-[1fr_auto_1fr] items-center gap-4">
             <div className="flex items-center space-x-4">
               <img
                 src={Logo}
@@ -48,49 +49,45 @@ export default function Layout({ children }) {
               </div>
             </div>
 
-            <div className="hidden xl:flex items-center" aria-label="Main Navigation">
-              <nav className="inline-flex items-center space-x-1">
-                <NavLink to="/dashboard" className={navClass} end>
-                  Dashboard & Sales
+            <nav className="hidden xl:inline-flex items-center justify-center space-x-1 justify-self-center" aria-label="Main Navigation">
+              <NavLink to="/dashboard" className={navClass} end>
+                Dashboard &amp; Sales
+              </NavLink>
+              <DesktopInventoryNavDropdown navClass={navClass} />
+              <DesktopSalesLogNavDropdown navClass={navClass} />
+              <NavLink to="/credit-logs" className={navClass}>
+                Credit Logs
+              </NavLink>
+              {isAdministrator && (
+                <NavLink to="/admin/profile" className={navClass}>
+                  Admin Profile
                 </NavLink>
-                <NavLink to="/inventory" className={navClass}>
-                  Inventory Catalog
-                </NavLink>
-                <DesktopSalesLogNavDropdown navClass={navClass} />
-                <NavLink to="/credit-logs" className={navClass}>
-                  Credit Logs
-                </NavLink>
-                {isAdministrator && (
-                  <NavLink to="/admin/profile" className={navClass}>
-                    Admin Profile
-                  </NavLink>
-                )}
-              </nav>
+              )}
+            </nav>
 
-              <div className="hidden xl:flex items-center space-x-2">
-                {!isAdministrator && (
-                  <button
-                    type="button"
-                    onClick={() => setProfileOpen(true)}
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2.5 rounded-xl transition"
-                    aria-label="Open profile"
-                  >
-                    Profile
-                  </button>
-                )}
+            <div className="hidden xl:flex items-center justify-end space-x-2 justify-self-end">
+              {!isAdministrator && (
                 <button
                   type="button"
-                  onClick={handleLogout}
-                  className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-3 py-2.5 rounded-xl transition"
+                  onClick={() => setProfileOpen(true)}
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2.5 rounded-xl transition"
+                  aria-label="Open profile"
                 >
-                  Logout
+                  Profile
                 </button>
-              </div>
+              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-3 py-2.5 rounded-xl transition"
+              >
+                Logout
+              </button>
             </div>
 
             <button
               type="button"
-              className="xl:hidden text-slate-600 p-2 rounded-xl"
+              className="xl:hidden justify-self-end text-slate-600 p-2 rounded-xl"
               aria-label="Toggle menu"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen((v) => !v)}
@@ -149,13 +146,7 @@ export default function Layout({ children }) {
               >
                 Dashboard & Sales
               </Link>
-              <Link
-                to="/inventory"
-                className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
-                onClick={() => setMobileOpen(false)}
-              >
-                Inventory Catalog
-              </Link>
+              <MobileInventoryNavDropdown onNavigate={() => setMobileOpen(false)} />
               <MobileSalesLogNavDropdown onNavigate={() => setMobileOpen(false)} />
               <Link
                 to="/credit-logs"

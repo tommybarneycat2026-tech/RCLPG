@@ -309,6 +309,10 @@ export const api = {
     request(`/customers/${customerId}`, { method: "PUT", body: JSON.stringify(body) }),
   archiveCustomer: (customerId) =>
     request(`/customers/${customerId}/archive`, { method: "PATCH" }),
+  getCustomerPurchaseInsights: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/customers/purchase-insights${qs ? `?${qs}` : ""}`);
+  },
 };
 
 export function saveSession({ token, expiresAt, admin }) {

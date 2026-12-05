@@ -67,6 +67,9 @@ export const updateExpense = [
       expenses: req.body.expenses,
       amount: req.body.amount,
       date: req.body.date,
+      branchId: isAdministratorRole(req.admin?.role)
+        ? (req.body.branchId || null)
+        : (req.user?.branchId || null),
     });
     broadcastRealtime("expenses:changed", { action: "updated", expense });
     res.json({ success: true, data: expense });
