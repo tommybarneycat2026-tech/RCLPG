@@ -91,6 +91,10 @@ export async function listProducts({
   showAllInstances = false,
   branchId = null,
 } = {}) {
+  const params = [search, `%${search}%`];
+  if (brand) params.push(brand);
+  if (branchId) params.push(branchId);
+
   const brandClause = brand ? `AND brand = $3` : "";
   const conditionClause =
     condition === "filled"
@@ -99,11 +103,7 @@ export async function listProducts({
         ? `AND status = 'Empty Cylinder'`
         : "";
   const archivedClause = includeArchived ? `AND is_archived = TRUE` : `AND is_archived = FALSE`;
-  const branchClause = branchId ? `AND bi.branch_id = $${params.length + 1}` : '';
-
-  const params = [search, `%${search}%`];
-  if (brand) params.push(brand);
-  if (branchId) params.push(branchId);
+  const branchClause = branchId ? `AND bi.branch_id = $${params.length}` : '';
 
   const result = await query(
     `SELECT p.product_id, p.brand, p.weight_class, bi.branch_id, br.name AS branch_name,
