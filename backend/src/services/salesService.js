@@ -635,6 +635,10 @@ export async function createSale(payload) {
           name: payload.customerName,
           location: payload.location,
           phoneNumber: payload.phoneNumber,
+          provinceCode: payload.provinceCode,
+          municipalityCode: payload.municipalityCode,
+          barangayCode: payload.barangayCode,
+          streetAddress: payload.streetAddress,
           branchId: effectiveBranchId,
         },
         client,
@@ -643,7 +647,23 @@ export async function createSale(payload) {
 
     const submittedLocation = payload.location?.trim();
     const existingLocation = customer.location || "";
-    if (
+    const locationCodesSent = [payload.provinceCode, payload.municipalityCode, payload.barangayCode]
+      .filter((code) => code != null && String(code).trim() !== '').length;
+
+    if (payload.customerId && locationCodesSent > 0) {
+      await customerService.updateCustomer(
+        customer.customer_id,
+        {
+          name: customer.name,
+          location: payload.location,
+          phoneNumber: customer.phone_number,
+          provinceCode: payload.provinceCode,
+          municipalityCode: payload.municipalityCode,
+          barangayCode: payload.barangayCode,
+        },
+        payload.branchId || effectiveBranchId,
+      );
+    } else if (
       payload.customerId &&
       submittedLocation !== existingLocation
     ) {
@@ -731,6 +751,10 @@ export async function updateSale(saleId, payload) {
       name: payload.customerName,
       location: payload.location,
       phoneNumber: payload.phoneNumber,
+      provinceCode: payload.provinceCode,
+      municipalityCode: payload.municipalityCode,
+      barangayCode: payload.barangayCode,
+      streetAddress: payload.streetAddress,
     });
 
     const stockEffectChanged =

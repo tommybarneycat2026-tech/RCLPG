@@ -22,6 +22,10 @@ export const updateCustomer = [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('location').optional({ values: 'falsy' }).trim(),
   body('phoneNumber').optional({ values: 'falsy' }).trim(),
+  body('provinceCode').optional({ values: 'falsy' }).isString(),
+  body('municipalityCode').optional({ values: 'falsy' }).isString(),
+  body('barangayCode').optional({ values: 'falsy' }).isString(),
+  body('streetAddress').optional({ values: 'falsy' }).trim().isString(),
   asyncHandler(async (req, res) => {
     const customer = await customerService.updateCustomer(
       req.params.customerId,
@@ -29,6 +33,10 @@ export const updateCustomer = [
         name: req.body.name,
         location: req.body.location,
         phoneNumber: req.body.phoneNumber,
+        provinceCode: req.body.provinceCode,
+        municipalityCode: req.body.municipalityCode,
+        barangayCode: req.body.barangayCode,
+        streetAddress: req.body.streetAddress,
       },
       req.user?.branchId || null,
     );

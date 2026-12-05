@@ -1,17 +1,44 @@
 import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
 
+let customerLocationColumnsCache = null;
+
+async function getCustomerLocationColumns(db = { query }) {
+  if (customerLocationColumnsCache) return customerLocationColumnsCache;
+  const executor = typeof db === 'function' ? db : db?.query;
+  if (typeof executor !== 'function') {
+    throw new AppError('Database query executor is unavailable', 500);
+  }
+  const result = await executor(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'customers'
+       AND column_name IN ('province_code', 'municipality_code', 'barangay_code', 'street_address')`,
+  );
+  customerLocationColumnsCache = new Set(result.rows.map((row) => row.column_name));
+  return customerLocationColumnsCache;
+}
+
+function customerLocationSelect(prefix = 'c') {
+  return customerLocationColumnsCache
+    ? ['province_code', 'municipality_code', 'barangay_code', 'street_address']
+        .map((column) => customerLocationColumnsCache.has(column)
+          ? `${prefix ? `${prefix}.` : ''}${column}`
+          : `NULL AS ${column}`)
+        .join(',\n            ')
+    : 'NULL AS province_code, NULL AS municipality_code, NULL AS barangay_code, NULL AS street_address';
+}
+
 export async function listCustomers(search = '', branchId = null, includeArchived = false) {
   const params = [search, `%${search}%`, includeArchived];
-  let archiveClause = ' AND is_archived = $3';
-  let branchClause = '';
-  if (branchId) {
-    params.push(branchId);
-    branchClause = ` AND branch_id = $4`;
-  }
+  if (branchId) params.push(branchId);
+  await getCustomerLocationColumns(query);
 
   const result = await query(
-    `SELECT c.customer_id, c.name, c.location, c.phone_number, c.branch_id, b.name AS branch_name,
+    `SELECT c.customer_id, c.name, c.location,
+            ${customerLocationSelect('c')},
+            c.phone_number, c.branch_id, b.name AS branch_name,
             c.is_archived, c.archived_at, c.created_at,
             COALESCE(lpg.total_lpg_bought, 0)::int AS total_lpg_bought,
             lpg.latest_lpg_purchase_date
@@ -40,36 +67,74 @@ export async function getCustomerById(customerId, client = null, branchId = null
   const db = client || { query };
   const branchClause = branchId ? ' AND branch_id = $2' : '';
   const params = branchId ? [customerId, branchId] : [customerId];
+  await getCustomerLocationColumns(db);
   const result = await db.query(
-    `SELECT customer_id, name, location, phone_number, branch_id, created_at, is_archived, archived_at
+    `SELECT customer_id, name, location,
+            ${customerLocationSelect('')},
+            phone_number, branch_id, created_at, is_archived, archived_at
      FROM customers WHERE customer_id = $1${branchClause}`,
     params,
   );
   return result.rows[0] || null;
 }
 
-export async function createCustomer({ name, location, phoneNumber, branchId }, client = null) {
+export async function createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress }, client = null) {
   if (!branchId) throw new AppError('Select a specific branch before creating a customer', 400);
   const db = client || { query };
+  const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, db);
+  const finalLocation = resolved ? resolved.location : (location?.trim() || null);
+  const availableColumns = await getCustomerLocationColumns(db);
+  const columns = ['name', 'location', 'phone_number', 'branch_id'];
+  const values = [name.trim(), finalLocation, phoneNumber?.trim() || null, branchId];
+  if (resolved) {
+    if (availableColumns.has('province_code')) { columns.push('province_code'); values.push(resolved.provinceCode); }
+    if (availableColumns.has('municipality_code')) { columns.push('municipality_code'); values.push(resolved.municipalityCode); }
+    if (availableColumns.has('barangay_code')) { columns.push('barangay_code'); values.push(resolved.barangayCode); }
+    if (availableColumns.has('street_address')) { columns.push('street_address'); values.push(resolved.streetAddress); }
+  }
+  const placeholders = values.map((_, index) => `$${index + 1}`).join(', ');
   const result = await db.query(
-    `INSERT INTO customers (name, location, phone_number, branch_id)
-     VALUES ($1, $2, $3, $4)
-     RETURNING customer_id, name, location, phone_number, branch_id, created_at, is_archived, archived_at`,
-    [name.trim(), location?.trim() || null, phoneNumber?.trim() || null, branchId],
+    `INSERT INTO customers (${columns.join(', ')})
+     VALUES (${placeholders})
+     RETURNING customer_id, name, location,
+               ${customerLocationSelect('')},
+               phone_number, branch_id, created_at, is_archived, archived_at`,
+    values,
   );
   return result.rows[0];
 }
 
-export async function updateCustomer(customerId, { name, location, phoneNumber }, branchId = null) {
-  const params = [customerId, name.trim(), location?.trim() || null, phoneNumber?.trim() || null];
-  const branchClause = branchId ? ' AND branch_id = $5' : '';
-  if (branchId) params.push(branchId);
+export async function updateCustomer(customerId, { name, location, phoneNumber, provinceCode, municipalityCode, barangayCode, streetAddress }, branchId = null) {
+  const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress });
+  const params = [customerId, name.trim(), phoneNumber?.trim() || null];
+  const sets = ['name = $2', 'phone_number = $3'];
+  let index = 4;
+
+  const availableColumns = await getCustomerLocationColumns({ query });
+  if (resolved) {
+    sets.push(`location = $${index++}`); params.push(resolved.location);
+    if (availableColumns.has('province_code')) { sets.push(`province_code = $${index++}`); params.push(resolved.provinceCode); }
+    if (availableColumns.has('municipality_code')) { sets.push(`municipality_code = $${index++}`); params.push(resolved.municipalityCode); }
+    if (availableColumns.has('barangay_code')) { sets.push(`barangay_code = $${index++}`); params.push(resolved.barangayCode); }
+    if (availableColumns.has('street_address')) { sets.push(`street_address = $${index++}`); params.push(resolved.streetAddress); }
+  } else if (location !== undefined) {
+    sets.push(`location = $${index++}`); params.push(location?.trim() || null);
+  }
+
+  let branchClause = '';
+  if (branchId) {
+    branchClause = ` AND branch_id = $${index}`;
+    params.push(branchId);
+  }
+
   const result = await query(
     `UPDATE customers
-     SET name = $2, location = $3, phone_number = $4
+     SET ${sets.join(', ')}
      WHERE customer_id = $1${branchClause}
-     RETURNING customer_id, name, location, phone_number, is_archived, archived_at, created_at`,
-    params
+     RETURNING customer_id, name, location,
+               ${customerLocationSelect('')},
+               phone_number, is_archived, archived_at, created_at`,
+    params,
   );
   if (!result.rows[0]) throw new AppError('Customer not found', 404);
   return result.rows[0];
@@ -109,7 +174,7 @@ export async function archiveCustomer(customerId, branchId = null) {
 }
 
 export async function findOrCreateCustomer(
-  { name, location, phoneNumber, customerId, branchId },
+  { name, location, phoneNumber, customerId, branchId, provinceCode, municipalityCode, barangayCode, streetAddress },
   client = null,
 ) {
   if (customerId) {
@@ -117,7 +182,7 @@ export async function findOrCreateCustomer(
     if (!existing) throw new AppError('Customer not found', 404);
     return existing;
   }
-  return createCustomer({ name, location, phoneNumber, branchId }, client);
+  return createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress }, client);
 }
 
 export const ALERT_START_DAY = 25;
@@ -269,5 +334,40 @@ export async function getPurchaseInsights({ page = 1, limit = 10, branchId = nul
       total,
       totalPages: Math.ceil(total / limit) || 1,
     },
+  };
+}
+
+export async function resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, client = null) {
+  const db = client || { query };
+  const codes = [provinceCode, municipalityCode, barangayCode]
+    .map((code) => code == null ? '' : String(code));
+  const sentCount = codes.filter(Boolean).length;
+  if (sentCount > 0 && sentCount !== 3) {
+    throw new AppError('Province, city/municipality, and barangay are all required', 400);
+  }
+  if (sentCount === 0) return null;
+
+  const result = await db.query(
+    `SELECT p.name AS province_name, p.kind,
+            m.name AS municipality_name,
+            b.name AS barangay_name
+     FROM provinces p
+     JOIN municipalities m ON m.province_code = p.code
+     JOIN barangays b ON b.municipality_code = m.code
+     WHERE p.code = $1 AND m.code = $2 AND b.code = $3`,
+    codes,
+  );
+  if (!result.rows[0]) {
+    throw new AppError('The selected barangay, municipality, and province do not belong together', 400);
+  }
+
+  const row = result.rows[0];
+  const provinceName = row.kind === 'ncr' ? 'Metro Manila' : row.province_name;
+  return {
+    provinceCode: codes[0],
+    municipalityCode: codes[1],
+    barangayCode: codes[2],
+    streetAddress: streetAddress?.trim() || null,
+    location: `${row.barangay_name}, ${row.municipality_name}, ${provinceName}`,
   };
 }

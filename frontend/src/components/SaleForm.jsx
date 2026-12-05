@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { Select } from "@mantine/core";
+import LocationSelect from "./LocationSelect";
 
 
 function formatDateLabel(dateValue) {
@@ -20,8 +21,7 @@ function formatDateLabel(dateValue) {
 function formatWeightClassLabel(weightClass) {
   const normalized = Number(weightClass);
   const displayValue = Number.isInteger(normalized)
-    ? `${normalized}`
-    : normalized.toFixed(1).replace(/\.0$/, "");
+    ? `${normalized}`    : normalized.toFixed(1).replace(/\.0$/, "");
 
   return `Weight - ${displayValue} kg`;
 }
@@ -79,6 +79,11 @@ export default function SaleForm({
     initialValues?.customerName || "",
   );
   const [location, setLocation] = useState(initialValues?.location || "");
+  const [locationValue, setLocationValue] = useState({
+    provinceCode: initialValues?.provinceCode || "",
+    municipalityCode: initialValues?.municipalityCode || "",
+    barangayCode: initialValues?.barangayCode || "",
+  });
   const [phoneNumber, setPhoneNumber] = useState(
     initialValues?.phoneNumber || "",
   );
@@ -212,6 +217,11 @@ export default function SaleForm({
 
     setCustomerName(selected.name || "");
     setLocation(selected.location || "");
+    setLocationValue({
+      provinceCode: selected.province_code || "",
+      municipalityCode: selected.municipality_code || "",
+      barangayCode: selected.barangay_code || "",
+    });
     setPhoneNumber(selected.phone_number || "");
     setBranchId(selected.branch_id || "");
   }, [mode, customerId, customers]);
@@ -363,6 +373,12 @@ export default function SaleForm({
       showToast("Validation Error", "Please select a customer.", "error");
       return;
     }
+    const hasAnyLocationCode = Boolean(locationValue.provinceCode || locationValue.municipalityCode || locationValue.barangayCode);
+    const locationIsComplete = Boolean(locationValue.provinceCode && locationValue.municipalityCode && locationValue.barangayCode);
+    if ((mode === "new" || hasAnyLocationCode) && !locationIsComplete) {
+      showToast("Validation Error", "Province, city / municipality, and barangay are required.", "error");
+      return;
+    }
     if (!branchId) {
       showToast("Validation Error", "Please select a branch.", "error");
       return;
@@ -371,7 +387,10 @@ export default function SaleForm({
     onSubmit({
       customerId: mode === "existing" ? customerId : undefined,
       customerName,
-      location,
+      location: mode === "new" ? location : location,
+      provinceCode: (mode === "new" || locationIsComplete) ? locationValue.provinceCode : undefined,
+      municipalityCode: (mode === "new" || locationIsComplete) ? locationValue.municipalityCode : undefined,
+      barangayCode: (mode === "new" || locationIsComplete) ? locationValue.barangayCode : undefined,
       phoneNumber,
       priceType,
       paymentMethod: showPaymentMethod ? paymentMethod : "Fully Paid",
@@ -421,6 +440,17 @@ export default function SaleForm({
                 setMode("existing");
                 const selected = customers.find((customer) => customer.customer_id === customerId);
                 setBranchId(selected?.branch_id || "");
+                if (selected) {
+                  setLocation(selected.location || "");
+                  setLocationValue({
+                    provinceCode: selected.province_code || "",
+                    municipalityCode: selected.municipality_code || "",
+                    barangayCode: selected.barangay_code || "",
+                  });
+                } else {
+                  setLocation("");
+                  setLocationValue({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                }
               }}
             />
             Existing Customer
@@ -447,7 +477,8 @@ export default function SaleForm({
             <input
               id="sale-branch"
               value={branches.find((branch) => branch.branch_id === branchId)?.name || customers.find((customer) => customer.customer_id === customerId)?.branch_name || ""}
-              readOnly
+              readOnly={mode === "existing"}
+              disabled={mode === "existing"}
               className="w-full text-sm p-3 border border-slate-200 rounded-xl bg-slate-50 text-slate-600"
             />
           ) : (
@@ -469,8 +500,8 @@ export default function SaleForm({
           )}
         </div>
 
-        {mode === "existing" ? (
-          <div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {mode === "existing" ? (
             <Select
               id="customer-select"
               label="Customer Name"
@@ -485,40 +516,23 @@ export default function SaleForm({
                 label: "text-xs font-bold uppercase text-slate-500 mb-1",
               }}
             />
-          </div>
-        ) : (
-          <div>
-            <label
-              htmlFor="customer-name"
-              className="block text-xs font-bold uppercase text-slate-500 mb-1"
-            >
-              Customer Name
-            </label>
-            <input
-              id="customer-name"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              required
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl"
-            />
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="location"
-              className="block text-xs font-bold uppercase text-slate-500 mb-1"
-            >
-              Location
-            </label>
-            <input
-              id="location"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl"
-            />
-          </div>
+          ) : (
+            <div>
+              <label
+                htmlFor="customer-name"
+                className="block text-xs font-bold uppercase text-slate-500 mb-1"
+              >
+                Customer Name
+              </label>
+              <input
+                id="customer-name"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                required
+                className="w-full text-sm p-3 border border-slate-200 rounded-xl"
+              />
+            </div>
+          )}
           <div>
             <label
               htmlFor="phone"
@@ -530,31 +544,51 @@ export default function SaleForm({
               id="phone"
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(e.target.value)}
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl"
+              readOnly={mode === "existing"}
+              disabled={mode === "existing"}
+              className="w-full text-sm p-3 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
         </div>
 
-        <div>
-          <label
-            htmlFor="price-type"
-            className="block text-xs font-bold uppercase text-slate-500 mb-1"
-          >
-            Price Type
-          </label>
-          <select
-            id="price-type"
-            value={priceType}
-            onChange={(e) => setPriceType(e.target.value)}
-            className="w-full text-sm py-3 px-4 border border-slate-200 bg-white rounded-xl"
-          >
-            <option value="Regular Retail">Consumer Price</option>
-            <option value="Wholesale">Retail Price</option>
-          </select>
-        </div>
+        {mode === "new" ? (
+          <LocationSelect value={locationValue} onChange={setLocationValue} />
+        ) : (
+          <div>
+            {mode === "existing" && !locationValue.provinceCode && location && (
+              <p className="mb-2 text-sm text-slate-600">
+                <strong>Current location:</strong> {location}
+              </p>
+            )}
+            <LocationSelect
+              value={locationValue}
+              onChange={setLocationValue}
+              disabled={mode === "existing"}
+              required={mode === "new"}
+            />
+          </div>
+        )}
 
-        {showPaymentMethod && (
-          <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="price-type"
+              className="block text-xs font-bold uppercase text-slate-500 mb-1"
+            >
+              Price Type
+            </label>
+            <select
+              id="price-type"
+              value={priceType}
+              onChange={(e) => setPriceType(e.target.value)}
+              className="w-full text-sm py-3 px-4 border border-slate-200 bg-white rounded-xl"
+            >
+              <option value="Regular Retail">Consumer Price</option>
+              <option value="Wholesale">Retail Price</option>
+            </select>
+          </div>
+
+          {showPaymentMethod && (
             <div>
               <label
                 htmlFor="payment-method"
@@ -572,8 +606,8 @@ export default function SaleForm({
                 <option value="Credit">Credit</option>
               </select>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         <fieldset className="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-100">
           <legend className="text-xs font-bold uppercase text-slate-500">

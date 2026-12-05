@@ -313,6 +313,11 @@ export const api = {
     const qs = new URLSearchParams(params).toString();
     return request(`/customers/purchase-insights${qs ? `?${qs}` : ""}`);
   },
+  getProvinces: () => request("/locations/provinces"),
+  getMunicipalities: (provinceCode) =>
+    request(`/locations/municipalities?province_code=${encodeURIComponent(provinceCode)}`),
+  getBarangays: (municipalityCode) =>
+    request(`/locations/barangays?municipality_code=${encodeURIComponent(municipalityCode)}`),
 };
 
 export function saveSession({ token, expiresAt, admin }) {

@@ -17,6 +17,7 @@ import useIsMobile from "../hooks/useIsMobile";
 import useDebounce from "../hooks/useDebounce";
 import UtilitySalesView from "../components/UtilitySalesView";
 import CustomerPurchaseInsights from "../components/CustomerPurchaseInsights";
+import LocationSelect from "../components/LocationSelect";
 
 function formatLastLpgPurchase(dateValue) {
   if (!dateValue) return "-";
@@ -80,7 +81,14 @@ export default function SalesLogPage() {
   const [customerDetailTarget, setCustomerDetailTarget] = useState(null);
   const [customerArchiveTarget, setCustomerArchiveTarget] = useState(null);
   const [customerEditTarget, setCustomerEditTarget] = useState(null);
-  const [customerEditForm, setCustomerEditForm] = useState({ name: "", location: "", phoneNumber: "" });
+  const [customerEditForm, setCustomerEditForm] = useState({
+    name: "",
+    location: "",
+    phoneNumber: "",
+    provinceCode: "",
+    municipalityCode: "",
+    barangayCode: "",
+  });
   const isMobile = useIsMobile();
   const pageSize = 10;
 
@@ -549,6 +557,9 @@ export default function SalesLogPage() {
       name: customer.name || "",
       location: customer.location || "",
       phoneNumber: customer.phone_number || "",
+      provinceCode: customer.province_code || "",
+      municipalityCode: customer.municipality_code || "",
+      barangayCode: customer.barangay_code || "",
     });
   };
 
@@ -558,9 +569,20 @@ export default function SalesLogPage() {
       showToast("Invalid Name", "Customer name is required.", "error");
       return;
     }
+    const hasAnyLocationCode = customerEditForm.provinceCode || customerEditForm.municipalityCode || customerEditForm.barangayCode;
+    if (hasAnyLocationCode && (!customerEditForm.provinceCode || !customerEditForm.municipalityCode || !customerEditForm.barangayCode)) {
+      showToast("Invalid Location", "Province, city / municipality, and barangay are all required.", "error");
+      return;
+    }
     try {
       setSaving(true);
-      await api.updateCustomer(customerEditTarget.customer_id, customerEditForm);
+      const payload = { ...customerEditForm };
+      if (!hasAnyLocationCode) {
+        delete payload.provinceCode;
+        delete payload.municipalityCode;
+        delete payload.barangayCode;
+      }
+      await api.updateCustomer(customerEditTarget.customer_id, payload);
       showToast("Customer Updated", "Customer details updated successfully.");
       setCustomerEditTarget(null);
       await loadData();
@@ -993,6 +1015,9 @@ export default function SalesLogPage() {
                     >
                       <p className="font-bold text-slate-800">{customer.name || "-"}</p>
                       <p className="mt-1 text-[11px] text-slate-500">
+                        {customer.location || "-"}
+                      </p>
+                      <p className="mt-1 text-[11px] text-slate-500">
                         {customer.phone_number || "-"}
                       </p>
                     </button>
@@ -1238,6 +1263,102 @@ export default function SalesLogPage() {
             <p className="text-sm text-slate-600">
               Delete this payment record for <strong>{paymentDeleteTarget?.customer_name}</strong>? The sale itself will remain unchanged and remaining credit will be recalculated.
             </p>
+          </Modal>
+        )}
+
+        {customerDetailTarget && (
+          <Modal
+            open={true}
+            title="Customer Details"
+            onClose={() => setCustomerDetailTarget(null)}
+            footer={isAdministrator ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCustomerDetailTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openCustomerEditor(customerDetailTarget)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-bold"
+                >
+                  Edit Customer
+                </button>
+              </>
+            ) : null}
+          >
+            <dl className="space-y-3 text-sm">
+              <div><dt className="text-xs font-bold uppercase text-slate-400">Name</dt><dd className="font-semibold">{customerDetailTarget.name || "-"}</dd></div>
+              <div><dt className="text-xs font-bold uppercase text-slate-400">Location</dt><dd>{customerDetailTarget.location || "-"}</dd></div>
+              <div><dt className="text-xs font-bold uppercase text-slate-400">Phone Number</dt><dd>{customerDetailTarget.phone_number || "-"}</dd></div>
+            </dl>
+          </Modal>
+        )}
+
+        {customerEditTarget && (
+          <Modal
+            open={true}
+            title="Edit Customer"
+            onClose={() => setCustomerEditTarget(null)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCustomerEditTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={saveCustomerEdit}
+                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
+                >
+                  {saving ? "Saving..." : "Save Customer"}
+                </button>
+              </>
+            }
+          >
+            <div className="space-y-4">
+              <label className="block text-xs font-bold uppercase text-slate-500">
+                <span className="mb-1 block">Customer Name</span>
+                <input
+                  value={customerEditForm.name}
+                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                />
+              </label>
+
+              {!customerEditTarget.province_code && customerEditForm.location && (
+                <p className="text-sm text-slate-600"><strong>Current location:</strong> {customerEditForm.location}</p>
+              )}
+
+              <LocationSelect
+                value={{
+                  provinceCode: customerEditForm.provinceCode,
+                  municipalityCode: customerEditForm.municipalityCode,
+                  barangayCode: customerEditForm.barangayCode,
+                }}
+                onChange={(next) => setCustomerEditForm((prev) => ({
+                  ...prev,
+                  provinceCode: next.provinceCode || "",
+                  municipalityCode: next.municipalityCode || "",
+                }))}
+              />
+
+              <label className="block text-xs font-bold uppercase text-slate-500">
+                <span className="mb-1 block">Phone Number</span>
+                <input
+                  value={customerEditForm.phoneNumber}
+                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                />
+              </label>
+            </div>
           </Modal>
         )}
 
