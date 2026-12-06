@@ -55,6 +55,7 @@ export const createProduct = [
   body("initialPrice")
     .isFloat({ min: 0 })
     .withMessage("Initial price must be positive"),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const product = await productService.createProduct({
       brand: req.body.brand,
@@ -64,7 +65,7 @@ export const createProduct = [
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
-    }, req.user?.branchId || null);
+    }, req.body.branchId || req.user?.branchId || null);
     broadcastRealtime("inventory:changed", { action: "created", resource: "product", product });
     res.status(201).json({ success: true, data: product });
   }),
@@ -81,7 +82,9 @@ export const updateProduct = [
   body("regularRetail").optional().isFloat({ min: 0 }),
   body("wholesalePrice").optional().isFloat({ min: 0 }),
   body("initialPrice").optional().isFloat({ min: 0 }),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
+    const branchId = req.body.branchId || req.user?.branchId || null;
     const product = await productService.updateProduct(req.params.productId, {
       brand: req.body.brand,
       weightClass: req.body.weightClass,
@@ -90,7 +93,7 @@ export const updateProduct = [
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
-    }, req.user?.branchId || null);
+    }, branchId);
     broadcastRealtime("inventory:changed", { action: "updated", resource: "product", product });
     res.json({ success: true, data: product });
   }),
@@ -98,8 +101,10 @@ export const updateProduct = [
 
 export const archiveProduct = [
   param("productId").notEmpty(),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const product = await productService.archiveProduct(req.params.productId, req.user?.branchId || null);
+    const branchId = req.body.branchId || req.user?.branchId || null;
+    const product = await productService.archiveProduct(req.params.productId, branchId);
     broadcastRealtime("inventory:changed", { action: "archived", resource: "product", product });
     res.json({ success: true, data: product });
   }),
@@ -107,8 +112,10 @@ export const archiveProduct = [
 
 export const deleteProduct = [
   param("productId").notEmpty(),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const product = await productService.deleteProduct(req.params.productId);
+    const branchId = req.body.branchId || req.user?.branchId || null;
+    const product = await productService.deleteProduct(req.params.productId, branchId);
     broadcastRealtime("inventory:changed", { action: "deleted", resource: "product", product });
     res.json({ success: true, data: product });
   }),

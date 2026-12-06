@@ -6,6 +6,7 @@ import * as creditService from "../services/creditService.js";
 import * as expenseService from "../services/expenseService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { toManilaDateISO } from "../utils/timezone.js";
+import { isAdministratorRole } from "../utils/roles.js";
 
 export const getMetrics = asyncHandler(async (req, res) => {
   // Brand-level sales distribution now lives inside the Sales Report
@@ -232,18 +233,23 @@ export const downloadCreditLog = [
 
 export const downloadExpenseLog = [
   q('period')
-    .isIn(['today', 'daily', 'weekly', 'monthly', 'first_half', 'second_half', 'year', 'yearly', 'custom'])
+    .isIn(['today', 'daily', 'week', 'weekly', 'month', 'monthly', 'first_half', 'second_half', 'year', 'yearly', 'single', 'custom'])
     .withMessage('Invalid period'),
   q('startDate').optional().isISO8601(),
   q('endDate').optional().isISO8601(),
+  q('branchId').optional().isString(),
+  q('expense').optional().isString(),
   asyncHandler(async (req, res) => {
-    const { period, startDate, endDate } = req.query;
+    const { period, startDate, endDate, expense } = req.query;
 
     if (period === 'custom' && (!startDate || !endDate)) {
       return res.status(400).json({ success: false, message: 'Start and end dates are required for custom range' });
     }
 
-    const rows = await expenseService.getExpensesForExport(period, startDate, endDate, req.user?.branchId || null);
+    const branchId = isAdministratorRole(req.admin?.role)
+      ? (req.query.branchId && req.query.branchId !== 'all' ? req.query.branchId : null)
+      : (req.user?.branchId || null);
+    const rows = await expenseService.getExpensesForExport(period, startDate, endDate, branchId, expense || '');
     const buffer = await reportService.buildExpenseLogPdfBuffer(rows, 'RCLPG Expense Log', req.user?.name);
     const filenameBase = `RCLPG_Expense_Log_${Date.now()}`;
 

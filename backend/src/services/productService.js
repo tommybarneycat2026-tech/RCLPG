@@ -1,4 +1,4 @@
-import { query } from "../config/db.js";
+import pool, { query } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { computeHealthIndicator } from "../utils/constants.js";
 import { ensureBrand } from "./brandService.js";
@@ -171,38 +171,59 @@ export async function getProductById(productId, client = null, branchId = null) 
 
 export async function createProduct(data, branchId = null) {
   const health = computeHealthIndicator(data.stockQuantity);
-  const productId = await generateProductId();
-  // Registers the brand in the master brand list if it's new (or reuses the
-  // canonical stored casing if it already exists), so every brand-selection
-  // UI in the app stays in sync automatically.
   const brand = await ensureBrand(data.brand);
+  const client = await pool.connect();
 
-  const result = await query(
-    `INSERT INTO lpg_products (product_id, brand, weight_class)
-     VALUES ($1, $2, $3)
-     RETURNING *`,
-    [
-      productId,
-      brand,
-      data.weightClass,
-    ],
-  );
-  if (branchId) {
-    await query(`INSERT INTO branch_inventory
-      (branch_id, product_id, stock_quantity, health_indicator, status,
-       regular_retail, wholesale_price, initial_price, is_archived, archived_at, updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,NULL,NOW())`,
-      [branchId, productId, data.stockQuantity, health, data.status,
-       data.regularRetail, data.wholesalePrice, data.initialPrice ?? 0]);
+  try {
+    await client.query("BEGIN");
+    const resolvedBranchId = await resolveBranchId(branchId, client);
+    const productId = await generateProductId();
+
+    const result = await client.query(
+      `INSERT INTO lpg_products (product_id, brand, weight_class)
+       VALUES ($1, $2, $3)
+       RETURNING *`,
+      [productId, brand, data.weightClass],
+    );
+
+    await client.query(
+      `INSERT INTO branch_inventory
+       (branch_id, product_id, stock_quantity, health_indicator, status,
+        regular_retail, wholesale_price, initial_price, is_archived, archived_at, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,NULL,NOW(),NOW())
+       ON CONFLICT (branch_id, product_id) DO UPDATE SET
+         stock_quantity=EXCLUDED.stock_quantity,
+         health_indicator=EXCLUDED.health_indicator,
+         status=EXCLUDED.status,
+         regular_retail=EXCLUDED.regular_retail,
+         wholesale_price=EXCLUDED.wholesale_price,
+         initial_price=EXCLUDED.initial_price,
+         is_archived=false,
+         archived_at=NULL,
+         updated_at=NOW()`,
+      [resolvedBranchId, productId, data.stockQuantity, health, data.status,
+       data.regularRetail, data.wholesalePrice, data.initialPrice ?? 0],
+    );
+
+    await client.query("COMMIT");
+    return normalizeProduct({
+      ...result.rows[0], branch_id: resolvedBranchId, status: data.status,
+      stock_quantity: data.stockQuantity, health_indicator: health,
+      regular_retail: data.regularRetail, wholesale_price: data.wholesalePrice,
+      initial_price: data.initialPrice ?? 0, is_archived: false, updated_at: new Date(),
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
   }
-  return normalizeProduct({ ...result.rows[0], status:data.status, stock_quantity:data.stockQuantity,
-    health_indicator:health, regular_retail:data.regularRetail, wholesale_price:data.wholesalePrice,
-    initial_price:data.initialPrice ?? 0, is_archived:false, updated_at:new Date() });
 }
 
 export async function updateProduct(productId, data, branchId = null) {
-  const existing = await getProductById(productId, null, branchId);
-  if (!existing) throw new AppError("Product not found", 404);
+  const resolvedBranchId = await resolveBranchId(branchId);
+  const existing = await getProductById(productId, null, resolvedBranchId);
+  if (!existing) throw new AppError("Product not found in selected branch", 404);
 
   const stockQuantity = data.stockQuantity ?? existing.stock_quantity;
   const health = computeHealthIndicator(stockQuantity);
@@ -210,60 +231,60 @@ export async function updateProduct(productId, data, branchId = null) {
 
   await query(`UPDATE lpg_products
      SET brand=COALESCE($2,brand), weight_class=COALESCE($3,weight_class)
-     WHERE product_id=$1`, [productId,brand,data.weightClass]);
-  if (branchId) {
-    await query(`UPDATE branch_inventory
-       SET status=COALESCE($3,status), stock_quantity=$4, health_indicator=$5,
-           regular_retail=COALESCE($6,regular_retail), wholesale_price=COALESCE($7,wholesale_price),
-           initial_price=COALESCE($8,initial_price), updated_at=NOW()
-       WHERE branch_id=$1 AND product_id=$2`,
-      [branchId,productId,data.status,stockQuantity,health,data.regularRetail,data.wholesalePrice,data.initialPrice]);
-  }
-  return getProductById(productId,null,branchId);
+     WHERE product_id=$1`, [productId, brand, data.weightClass]);
+
+  await query(`INSERT INTO branch_inventory
+       (branch_id, product_id, status, stock_quantity, health_indicator,
+        regular_retail, wholesale_price, initial_price, is_archived, created_at, updated_at)
+       VALUES ($1,$2,COALESCE($3,'Filled Tank'),$4,$5,$6,$7,$8,false,NOW(),NOW())
+       ON CONFLICT (branch_id, product_id) DO UPDATE SET
+         status=COALESCE($3,branch_inventory.status),
+         stock_quantity=$4, health_indicator=$5,
+         regular_retail=COALESCE($6,branch_inventory.regular_retail),
+         wholesale_price=COALESCE($7,branch_inventory.wholesale_price),
+         initial_price=COALESCE($8,branch_inventory.initial_price),
+         updated_at=NOW()`,    [resolvedBranchId, productId, data.status, stockQuantity, health,
+     data.regularRetail, data.wholesalePrice, data.initialPrice]);
+
+  return getProductById(productId, null, resolvedBranchId);
 }
 
 export async function archiveProduct(productId, branchId = null) {
   const existing = await getProductById(productId);
   if (!existing) throw new AppError("Product not found", 404);
 
-  if (!branchId) throw new AppError("Branch is required", 400);
+  const resolvedBranchId = await resolveBranchId(branchId);
   const result = await query(`UPDATE branch_inventory
      SET is_archived=TRUE, archived_at=NOW(), updated_at=NOW()
-     WHERE branch_id=$1 AND product_id=$2 RETURNING *`, [branchId,productId]);
-  if (!result.rows[0]) throw new AppError("Product not found in branch",404);
-  return getProductById(productId,null,branchId);
+     WHERE branch_id=$1 AND product_id=$2 RETURNING *`, [resolvedBranchId, productId]);
+  if (!result.rows[0]) throw new AppError("Product not found in branch", 404);
+  return getProductById(productId, null, resolvedBranchId);
 }
 
-export async function deleteProduct(productId) {
+export async function deleteProduct(productId, branchId = null) {
   const salesCheck = await query(
     `SELECT COUNT(*)::int AS count FROM sales_records WHERE product_id = $1`,
     [productId],
   );
   if (salesCheck.rows[0].count > 0) {
-    throw new AppError(
-      "Cannot delete product with existing sales records",
-      400,
-    );
+    throw new AppError("Cannot delete product with existing sales records", 400);
   }
 
-  const result = await query(
-    `DELETE FROM lpg_products WHERE product_id = $1 RETURNING *`,
-    [productId],
-  );
+  if (branchId) {
+    await query(`DELETE FROM branch_inventory WHERE branch_id=$1 AND product_id=$2`, [branchId, productId]);
+  }
+
+  const remaining = await query(`SELECT 1 FROM branch_inventory WHERE product_id=$1 LIMIT 1`, [productId]);
+  if (remaining.rows[0]) return { product_id: productId };
+
+  const result = await query(`DELETE FROM lpg_products WHERE product_id=$1 RETURNING *`, [productId]);
   if (!result.rows[0]) throw new AppError("Product not found", 404);
 
   const deletedProduct = result.rows[0];
   if (deletedProduct?.brand) {
-    const remainingBrand = await query(
-      `SELECT 1 FROM lpg_products WHERE LOWER(brand) = LOWER($1) LIMIT 1`,
-      [deletedProduct.brand],
-    );
-
-    if (!remainingBrand.rows[0]) {
-      await query(`DELETE FROM brands WHERE LOWER(name) = LOWER($1)`, [deletedProduct.brand]);
-    }
+    const remainingBrand = await query(`SELECT 1 FROM lpg_products WHERE LOWER(brand)=LOWER($1) LIMIT 1`, [deletedProduct.brand]);
+    if (!remainingBrand.rows[0]) await query(`DELETE FROM brands WHERE LOWER(name)=LOWER($1)`, [deletedProduct.brand]);
   }
-
   return deletedProduct;
 }
 
@@ -431,4 +452,24 @@ export async function getBrandInventoryOverview(branchId = null) {
   }, {});
 
   return Object.values(grouped).sort((a, b) => a.brand.localeCompare(b.brand));
+}
+
+async function resolveBranchId(branchId, client = null) {
+  const runner = client ? client.query.bind(client) : query;
+  if (branchId) {
+    const result = await runner(`SELECT branch_id FROM branches WHERE branch_id=$1`, [branchId]);
+    if (result.rows[0]) return String(result.rows[0].branch_id);
+    throw new AppError("Branch not found", 404);
+  }
+
+  const result = await runner(
+    `SELECT branch_id FROM branches
+     WHERE LOWER(name)='main branch'
+     ORDER BY created_at ASC LIMIT 1`,
+  );
+  if (result.rows[0]) return String(result.rows[0].branch_id);
+
+  const fallback = await runner(`SELECT branch_id FROM branches ORDER BY created_at ASC LIMIT 1`);
+  if (fallback.rows[0]) return String(fallback.rows[0].branch_id);
+  throw new AppError("No branch available for inventory", 400);
 }

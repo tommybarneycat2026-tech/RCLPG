@@ -9,6 +9,8 @@ export const listExpenses = [
   q("quickFilter").optional().isString(),
   q("startDate").optional().isISO8601(),
   q("endDate").optional().isISO8601(),
+  q("expense").optional().isString(),
+  q("branchId").optional().isString(),
   q("page").optional().isInt({ min: 1 }),
   q("limit").optional().isInt({ min: 1, max: 100 }),
   asyncHandler(async (req, res) => {
@@ -17,9 +19,14 @@ export const listExpenses = [
       quickFilter: req.query.quickFilter || "today",
       startDate: req.query.startDate || "",
       endDate: req.query.endDate || "",
+      expense: req.query.expense || "",
       page: Number(req.query.page) || 1,
       limit: Number(req.query.limit) || 10,
-      branchId: req.user?.branchId || null,
+      branchId: isAdministratorRole(req.admin?.role)
+        ? (req.query.branchId && req.query.branchId !== "all"
+          ? req.query.branchId
+          : null)
+        : (req.user?.branchId || null),
     });
     res.json({ success: true, ...result });
   }),
@@ -87,4 +94,14 @@ export const deleteExpense = [
 
 export const getExpenseCategories = asyncHandler(async (_req, res) => {
   res.json({ success: true, data: expenseService.DEFAULT_EXPENSE_CATEGORIES });
+});
+
+export const getUniqueExpenseNames = asyncHandler(async (req, res) => {
+  const branchId = isAdministratorRole(req.admin?.role)
+    ? (req.query.branchId && req.query.branchId !== "all"
+      ? req.query.branchId
+      : null)
+    : (req.user?.branchId || null);
+  const names = await expenseService.getUniqueExpenseNames(branchId);
+  res.json({ success: true, data: names });
 });

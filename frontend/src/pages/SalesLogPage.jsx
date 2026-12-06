@@ -67,6 +67,9 @@ export default function SalesLogPage() {
   const [expenseStartDate, setExpenseStartDate] = useState("");
   const [expenseEndDate, setExpenseEndDate] = useState("");
   const [expenseSingleDate, setExpenseSingleDate] = useState("");
+  const [expenseBranchFilter, setExpenseBranchFilter] = useState("all");
+  const [expenseCategoryFilter, setExpenseCategoryFilter] = useState("all");
+  const [expenseNames, setExpenseNames] = useState([]);
   const [expensePage, setExpensePage] = useState(1);
   const [expensePagination, setExpensePagination] = useState({ page: 1, totalPages: 1 });
   const [downloadExpenseLoading, setDownloadExpenseLoading] = useState(false);
@@ -196,7 +199,7 @@ export default function SalesLogPage() {
 
   useEffect(() => {
     setExpensePage(1);
-  }, [expenseFilter, expenseStartDate, expenseEndDate]);
+  }, [expenseFilter, expenseStartDate, expenseEndDate, expenseSingleDate, expenseBranchFilter, expenseCategoryFilter]);
 
   const handleSort = (field) => {
     setSortConfig((prev) =>
@@ -239,6 +242,8 @@ export default function SalesLogPage() {
         limit: String(pageSize),
         page: String(expensePage),
         quickFilter: expenseFilter,
+        branchId: expenseBranchFilter,
+        expense: expenseCategoryFilter === "all" ? "" : expenseCategoryFilter,
       };
       if (expenseFilter === "custom") {
         if (expenseStartDate) expenseParams.startDate = expenseStartDate;
@@ -252,7 +257,7 @@ export default function SalesLogPage() {
     } catch (err) {
       showToast("Expenses Load Failed", err.message, "error");
     }
-  }, [expenseEndDate, expenseSingleDate, expenseFilter, expensePage, expenseStartDate, showToast]);
+  }, [expenseEndDate, expenseSingleDate, expenseFilter, expensePage, expenseStartDate, expenseBranchFilter, expenseCategoryFilter, showToast]);
 
   const handleDownloadExpenses = async () => {
     try {
@@ -269,7 +274,11 @@ export default function SalesLogPage() {
       if (expenseFilter === "custom") {
         params.startDate = expenseStartDate;
         params.endDate = expenseEndDate;
+      } else if (expenseFilter === "single") {
+        params.startDate = expenseSingleDate;
       }
+      if (expenseBranchFilter !== "all") params.branchId = expenseBranchFilter;
+      if (expenseCategoryFilter !== "all") params.expense = expenseCategoryFilter;
 
       const { blob, filename } = await api.downloadExpenseLog(params);
       const url = URL.createObjectURL(blob);
@@ -405,6 +414,7 @@ export default function SalesLogPage() {
   };
 
   const openExpenseEditor = (expense) => {
+    setExpenseDetailTarget(null);
     setExpenseEditTarget(expense);
     setExpenseModalOpen(true);
   };
@@ -609,6 +619,24 @@ export default function SalesLogPage() {
     }
   };
 
+  useEffect(() => {
+    api.getUniqueExpenseNames(expenseBranchFilter)
+      .then((res) => {
+        setExpenseNames(res.data || []);
+        if (expenseCategoryFilter !== "all") {
+          const available = res.data || [];
+          if (!available.includes(expenseCategoryFilter)) setExpenseCategoryFilter("all");
+        }
+      })
+      .catch(() => setExpenseNames([]));
+  }, [expenseBranchFilter]);
+
+  useEffect(() => {
+    if (!isAdministrator && selectedBranchId && selectedBranchId !== "all") {
+      setExpenseBranchFilter(selectedBranchId);
+    }
+  }, [isAdministrator, selectedBranchId]);
+
   if (loading && !sales.length) return <LoadingSpinner />;
 
   return (
@@ -621,15 +649,6 @@ export default function SalesLogPage() {
                 <h2 className="text-lg font-bold text-slate-900">
                   Customer & Sales Log
                 </h2>
-                {isAdministrator && (
-                  <button
-                    type="button"
-                    onClick={() => setDownloadModalOpen(true)}
-                    className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
-                  >
-                    Download Sales Log
-                  </button>
-                )}
               </div>
 
               <div className="flex flex-col lg:flex-row lg:items-end gap-3">
@@ -821,9 +840,6 @@ export default function SalesLogPage() {
                               </div>
                             </th>
                           ))}
-                          {isAdministrator && (
-                            <th className="p-3 text-center">Actions</th>
-                          )}
                         </tr>
                       </thead>
                       <tbody className="font-medium text-slate-600">
@@ -917,8 +933,8 @@ export default function SalesLogPage() {
                         {pagedSales.length === 0 && (
                           <tr>
                             <td
-                              colSpan={isAdministrator ? 11 : 10}
-                              className="text-center py-8 text-slate-400"
+                              colSpan={4}
+                              className="py-8 text-center text-slate-400"
                             >
                               No transactions found.
                             </td>
@@ -958,6 +974,201 @@ export default function SalesLogPage() {
 
         {activeView === "utilities" && (
           <UtilitySalesView />
+        )}
+
+        {activeView === "expenses" && (
+          <section className="space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-100 pb-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Expenses List</h2>
+                <p className="text-xs text-slate-400">View and manage recorded expenses</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end justify-end gap-3">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block">Period</span>
+                <select
+                  value={expenseFilter}
+                  onChange={(e) => setExpenseFilter(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                >
+                  <option value="today">Today</option>
+                  <option value="week">This Week</option>
+                  <option value="month">This Month</option>
+                  <option value="year">This Year</option>
+                  <option value="single">Single Date</option>
+                  <option value="custom">Custom Range</option>
+                </select>
+              </label>
+
+              {expenseFilter === "single" && (
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block">Date</span>
+                  <input
+                    type="date"
+                    value={expenseSingleDate}
+                    onChange={(e) => setExpenseSingleDate(e.target.value)}
+                    className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  />
+                </label>
+              )}
+
+              {expenseFilter === "custom" && (
+                <>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Start Date</span>
+                    <input
+                      type="date"
+                      value={expenseStartDate}
+                      onChange={(e) => setExpenseStartDate(e.target.value)}
+                      className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    />
+                  </label>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">End Date</span>
+                    <input
+                      type="date"
+                      value={expenseEndDate}
+                      onChange={(e) => setExpenseEndDate(e.target.value)}
+                      className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    />
+                  </label>
+                </>
+              )}
+
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block">Branch</span>
+                <select
+                  value={expenseBranchFilter}
+                  onChange={(e) => setExpenseBranchFilter(e.target.value)}
+                  className="w-full min-w-36 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                >
+                  {isAdministrator && <option value="all">All Branches</option>}
+                  {(isAdministrator ? branches : branches.filter((branch) => branch.branch_id === selectedBranchId)).map((branch) => (
+                    <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block">Expense</span>
+                <select
+                  value={expenseCategoryFilter}
+                  onChange={(e) => setExpenseCategoryFilter(e.target.value)}
+                  className="w-full min-w-36 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                >
+                  <option value="all">All Expenses</option>
+                  {expenseNames.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+
+              {isAdministrator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseEditTarget(null);
+                    setExpenseModalOpen(true);
+                  }}
+                  className="rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700"
+                >
+                  Add Expense
+                </button>
+              )}
+            </div>
+
+            {isMobile ? (
+              <div className="space-y-2">
+                {expenses.map((expense) => (
+                  <button
+                    key={expense.expenses_id}
+                    type="button"
+                    onClick={() => setMobileDetail({
+                      title: "Expense Details",
+                      details: [
+                        { label: "Expense", value: expense.expenses || "-" },
+                        { label: "Amount", value: formatCurrency(expense.amount) },
+                        { label: "Date", value: expense.date ? formatDateLocale(expense.date) : "-" },
+                        { label: "Branch", value: expense.branch_name || "-" },
+                      ],
+                    })}
+                    className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                  >
+                    <p className="font-bold text-slate-800">{expense.expenses || "Expense"}</p>
+                    <p className="mt-1 text-sm font-semibold text-red-600">{formatCurrency(expense.amount)}</p>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      {expense.date ? formatDateLocale(expense.date) : "-"}
+                    </p>
+                  </button>
+                ))}
+                {expenses.length === 0 && (
+                  <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                    No expenses found.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
+                    <tr>
+                      <th className="p-3">Expense</th>
+                      <th className="p-3">Branch</th>
+                      <th className="p-3 text-right">Amount</th>
+                      <th className="p-3 text-right">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="font-medium text-slate-600">
+                    {expenses.map((expense) => (
+                      <tr
+                        key={expense.expenses_id}
+                        onClick={() => setExpenseDetailTarget(expense)}
+                        className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80"
+                      >
+                        <td className="p-3 font-bold text-slate-800">{expense.expenses || "-"}</td>
+                        <td className="p-3">{expense.branch_name || "-"}</td>
+                        <td className="p-3 text-right font-bold text-red-600">{formatCurrency(expense.amount)}</td>
+                        <td className="p-3 text-right">
+                          {expense.date ? formatDateLocale(expense.date) : "-"}
+                        </td>
+                      </tr>
+                    ))}
+                    {expenses.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                          No expenses found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {expensePagination.totalPages > 1 && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+                <button
+                  type="button"
+                  onClick={() => setExpensePage((prev) => Math.max(prev - 1, 1))}
+                  disabled={expensePage <= 1}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <div>Page {expensePagination.page} of {expensePagination.totalPages}</div>
+                <button
+                  type="button"
+                  onClick={() => setExpensePage((prev) => Math.min(prev + 1, expensePagination.totalPages))}
+                  disabled={expensePage >= expensePagination.totalPages}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 disabled:opacity-50"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </section>
         )}
 
         {activeView === "customers" && (

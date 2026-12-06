@@ -89,11 +89,13 @@ export async function listExpenses({
   page = 1,
   limit = 10,
   branchId = null,
+  expense = "",
 } = {}) {
   const offset = (page - 1) * limit;
   const params = [];
   let dateClause = "";
   let branchClause = "";
+  let expenseClause = '';
 
   if (todayOnly) {
     dateClause = `WHERE e.date = ${SQL_TODAY}`;
@@ -110,10 +112,16 @@ export async function listExpenses({
     }
   }
 
+  const trimmedExpense = expense?.trim();
+  if (trimmedExpense) {
+    expenseClause = ` AND e.expenses = $${params.length + 1}`;
+    params.push(trimmedExpense);
+  }
+
   branchClause = branchId ? ` AND e.branch_id = $${params.length + 1}` : '';
   if (branchId) params.push(branchId);
   const countResult = await query(
-    `SELECT COUNT(*)::int AS total FROM expenses e ${dateClause}${branchClause}`,
+    `SELECT COUNT(*)::int AS total FROM expenses e ${dateClause}${expenseClause}${branchClause}`,
     params,
   );
 
@@ -122,7 +130,7 @@ export async function listExpenses({
             e.branch_id, b.name AS branch_name
      FROM expenses e
      LEFT JOIN branches b ON b.branch_id = e.branch_id
-     ${dateClause}${branchClause}
+     ${dateClause}${expenseClause}${branchClause}
      ORDER BY e.date DESC, e.expenses_id DESC
      LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
     [...params, limit, offset],
@@ -240,7 +248,7 @@ export async function getDailyExpenseTotalsForExport(
   }));
 }
 
-export async function getExpensesForExport(period, startDate, endDate, branchId = null) {
+export async function getExpensesForExport(period, startDate, endDate, branchId = null, expense = '') {
   const { where, params } = buildExportDateFilter(
     period,
     startDate,
@@ -248,6 +256,12 @@ export async function getExpensesForExport(period, startDate, endDate, branchId 
     "e.date",
   );
   const queryParams = [...params];
+  let expenseClause = '';
+  const trimmedExpense = expense?.trim();
+  if (trimmedExpense) {
+    expenseClause = `AND e.expenses = $${queryParams.length + 1}`;
+    queryParams.push(trimmedExpense);
+  }
   const branchClause = branchId ? `AND e.branch_id = $${queryParams.length + 1}` : '';
   if (branchId) queryParams.push(branchId);
 
@@ -256,7 +270,7 @@ export async function getExpensesForExport(period, startDate, endDate, branchId 
             e.branch_id, b.name AS branch_name
      FROM expenses e
      LEFT JOIN branches b ON b.branch_id = e.branch_id
-     WHERE 1=1 ${where} ${branchClause}
+     WHERE 1=1 ${where} ${branchClause} ${expenseClause}
      ORDER BY e.date DESC, e.expenses_id DESC`,
     queryParams,
   );
@@ -269,4 +283,18 @@ export async function getExpensesForExport(period, startDate, endDate, branchId 
     branch_id: row.branch_id,
     branch_name: row.branch_name,
   }));
+}
+
+export async function getUniqueExpenseNames(branchId = null) {
+  const params = [];
+  const branchClause = branchId ? 'WHERE branch_id = $1' : '';
+  if (branchId) params.push(branchId);
+  const result = await query(
+    `SELECT DISTINCT expenses AS name
+     FROM expenses
+     ${branchClause}
+     ORDER BY expenses ASC`,
+    params,
+  );
+  return result.rows.map((row) => row.name).filter(Boolean);
 }

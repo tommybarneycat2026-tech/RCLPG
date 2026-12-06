@@ -176,15 +176,15 @@ export const api = {
   },
   createProduct: (body) =>
     request("/products", { method: "POST", body: JSON.stringify(body) }),
-  archiveProduct: (productId) =>
-    request(`/products/${productId}/archive`, { method: "PATCH" }),
+  archiveProduct: (productId, body = {}) =>
+    request(`/products/${productId}/archive`, { method: "PATCH", body: JSON.stringify(body) }),
   updateProduct: (productId, body) =>
     request(`/products/${productId}`, {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  deleteProduct: (productId) =>
-    request(`/products/${productId}`, { method: "DELETE" }),
+  deleteProduct: (productId, body = {}) =>
+    request(`/products/${productId}`, { method: "DELETE", body: JSON.stringify(body) }),
   getWeeklySummary: () => request("/products/summary/weekly"),
   getBrandOverview: () => request("/products/summary/brands"),
   getSalesReport: (params = {}) => {
@@ -229,6 +229,10 @@ export const api = {
     return request(`/expenses${qs ? `?${qs}` : ""}`);
   },
   getExpenseCategories: () => request("/expenses/categories"),
+  getUniqueExpenseNames: (branchId) => {
+    const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+    return request(`/expenses/names${qs}`);
+  },
   createExpense: (body) =>
     request("/expenses", { method: "POST", body: JSON.stringify(body) }),
   updateExpense: (expensesId, body) =>

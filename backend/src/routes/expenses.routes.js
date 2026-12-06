@@ -11,6 +11,7 @@ router.use(authenticate);
 // the list. Editing/removing an existing expense is admin-only.
 router.get("/", ...expenseController.listExpenses, validate);
 router.get("/categories", expenseController.getExpenseCategories);
+router.get("/names", expenseController.getUniqueExpenseNames);
 router.post("/", ...expenseController.createExpense, validate);
 router.put(
   "/:expensesId",

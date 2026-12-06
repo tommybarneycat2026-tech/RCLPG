@@ -266,6 +266,7 @@ export default function InventoryPage() {
         regularRetail: Number(form.regularRetail),
         wholesalePrice: Number(form.wholesalePrice),
         initialPrice: Number(form.initialPrice),
+        branchId: branchFilter || selectedBranchId || undefined,
       });
       showToast("Record Created", "Product saved successfully.");
       setForm(emptyForm);
@@ -291,6 +292,7 @@ export default function InventoryPage() {
         regularRetail: Number(editProduct.regular_retail),
         wholesalePrice: Number(editProduct.wholesale_price),
         initialPrice: Number(editProduct.initial_price),
+        branchId: editProduct.branch_id || branchFilter || selectedBranchId || undefined,
       });
       showToast("Updated", "Product record updated.");
       setEditProduct(null);
@@ -307,7 +309,9 @@ export default function InventoryPage() {
     if (!deleteTarget) return;
     try {
       setSaving(true);
-      await api.deleteProduct(deleteTarget.product_id);
+      await api.deleteProduct(deleteTarget.product_id, {
+        branchId: deleteTarget.branch_id || branchFilter || selectedBranchId || undefined,
+      });
       showToast("Deleted", "Product permanently removed.");
       setDeleteTarget(null);
       await loadData();
@@ -323,7 +327,9 @@ export default function InventoryPage() {
     if (!archiveTarget) return;
     try {
       setSaving(true);
-      await api.archiveProduct(archiveTarget.product_id);
+      await api.archiveProduct(archiveTarget.product_id, {
+        branchId: archiveTarget.branch_id || branchFilter || selectedBranchId || undefined,
+      });
       showToast("Archived", "Inventory record moved to Archived Inventory.");
       setArchiveTarget(null);
       await loadData();
