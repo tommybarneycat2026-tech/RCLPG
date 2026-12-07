@@ -113,6 +113,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
             <dl className="text-sm space-y-2 bg-slate-50 p-4 rounded-xl">
               <div className="flex justify-between"><dt className="text-slate-500">Branch</dt><dd className="font-semibold">{summary.branch_name || '-'}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Customer Name</dt><dd className="font-semibold">{summary.customer_name}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Type</dt><dd className="font-semibold">{summary.customer_type_name || '-'}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Phone Number</dt><dd>{summary.phone_number || '-'}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Invoice Reference</dt><dd className="font-mono text-xs">{summary.sale_id}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-500">Product Details</dt><dd>{summary.product_details}</dd></div>
@@ -219,6 +220,7 @@ export default function CreditLogsPage() {
   const [activeModal, setActiveModal] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [sortConfig, setSortConfig] = useState({ field: 'customer_name', direction: 'asc' });
   const isMobile = useIsMobile();
   const { user } = useAuth();
 
@@ -284,8 +286,37 @@ export default function CreditLogsPage() {
     });
   }, [credits, customerFilterInput, dateFilter, searchTermInput, statusFilter, brandFilter, weightClassFilter, branchFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredCredits.length / pageSize));
-  const pagedCredits = filteredCredits.slice((page - 1) * pageSize, page * pageSize);
+  const sortedCredits = useMemo(() => {
+    const field = sortConfig.field;
+    const direction = sortConfig.direction;
+    return [...filteredCredits].sort((left, right) => {
+      let leftValue = left[field];
+      let rightValue = right[field];
+      if (field === 'date_created') {
+        leftValue = left.date_created ? new Date(left.date_created).getTime() : 0;
+        rightValue = right.date_created ? new Date(right.date_created).getTime() : 0;
+      } else if (['total_amount', 'total_paid', 'remaining_credit'].includes(field)) {
+        leftValue = Number(leftValue || 0);
+        rightValue = Number(rightValue || 0);
+      } else {
+        leftValue = String(leftValue || '').toLowerCase();
+        rightValue = String(rightValue || '').toLowerCase();
+      }
+      if (leftValue === rightValue) return 0;
+      const comparison = leftValue < rightValue ? -1 : 1;
+      return direction === 'asc' ? comparison : -comparison;
+    });
+  }, [filteredCredits, sortConfig]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedCredits.length / pageSize));
+  const pagedCredits = sortedCredits.slice((page - 1) * pageSize, page * pageSize);
+
+  const handleSort = (field) => {
+    setSortConfig((previous) => previous.field === field
+      ? { field, direction: previous.direction === 'asc' ? 'desc' : 'asc' }
+      : { field, direction: 'asc' });
+    setPage(1);
+  };
 
   useEffect(() => {
     if (page > totalPages) {
@@ -307,6 +338,7 @@ export default function CreditLogsPage() {
       details: [
         { label: 'Branch', value: row.branch_name || '-' },
         { label: 'Customer Name', value: row.customer_name },
+        { label: 'Type', value: row.customer_type_name || '-' },
         { label: 'Phone Number', value: row.phone_number || '-' },
         { label: 'Product Details', value: row.product_details },
         { label: 'Product Price', value: formatCurrency(row.total_amount) },
@@ -446,7 +478,8 @@ export default function CreditLogsPage() {
                 <span className="font-bold text-slate-800">{row.customer_name}</span>
                 <span className="font-black text-red-600">{formatCurrency(row.remaining_credit)}</span>
               </div>
-              <p className="mt-2 text-[11px] text-slate-500">{row.product_details}</p>
+              <p className="mt-2 text-[11px] text-slate-500">Type: {row.customer_type_name || '-'}</p>
+              <p className="mt-1 text-[11px] text-slate-500">{row.product_details}</p>
             </button>
           ))}
           {filteredCredits.length === 0 && (
@@ -460,14 +493,18 @@ export default function CreditLogsPage() {
           <table className="w-full min-w-[900px] text-left text-xs sm:text-sm whitespace-nowrap">
             <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
               <tr>
-                <th className="p-3">Branch</th>
-                <th className="p-3">Customer Name</th>
-                <th className="p-3">Number</th>
-                <th className="p-3">Product Details</th>
-                <th className="p-3 text-center">Product Price</th>
-                <th className="p-3 text-center">Total Paid</th>
-                <th className="p-3 text-center">Remaining Credit</th>
-                <th className="p-3 text-center">Credit Status</th>
+                <th className="p-3 cursor-pointer" onClick={() => handleSort('branch_name')}>Branch{sortConfig.field === 'branch_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer" onClick={() => handleSort('customer_name')}>Customer Name{sortConfig.field === 'customer_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer" onClick={() => handleSort('customer_type_name')}>Type{sortConfig.field === 'customer_type_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer" onClick={() => handleSort('phone_number')}>Number{sortConfig.field === 'phone_number' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer" onClick={() => handleSort('product_details')}>Product Details{sortConfig.field === 'product_details' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('total_amount')}>Product Price{sortConfig.field === 'total_amount' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('total_paid')}>Total Paid{sortConfig.field === 'total_paid' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('remaining_credit')}>Remaining Credit{sortConfig.field === 'remaining_credit' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('credit_status')}>Credit Status{sortConfig.field === 'credit_status' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                {false && (
+                  <th className="p-3 cursor-pointer" onClick={() => handleSort('date_created')}>Date Created{sortConfig.field === 'date_created' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
+                )}
               </tr>
             </thead>
             <tbody className="font-medium text-slate-600">
@@ -479,6 +516,7 @@ export default function CreditLogsPage() {
                 >
                   <td className="p-3 font-bold text-slate-800">{row.branch_name || '-'}</td>
                   <td className="p-3 font-bold text-slate-800">{row.customer_name}</td>
+                  <td className="p-3 font-bold text-slate-800">{row.customer_type_name || '-'}</td>
                   <td className="p-3 font-mono text-xs">{row.phone_number || '-'}</td>
                   <td className="p-3">{row.product_details}</td>
                   <td className="p-3 text-center">{formatCurrency(row.total_amount)}</td>
@@ -488,7 +526,7 @@ export default function CreditLogsPage() {
                 </tr>
               ))}
               {filteredCredits.length === 0 && (
-                <tr><td colSpan={8} className="text-center py-8 text-slate-400">{credits.length === 0 ? 'No credit sales recorded.' : 'No matching credit sales found.'}</td></tr>
+                <tr><td colSpan={9} className="text-center py-8 text-slate-400">{credits.length === 0 ? 'No credit sales recorded.' : 'No matching credit sales found.'}</td></tr>
               )}
             </tbody>
           </table>

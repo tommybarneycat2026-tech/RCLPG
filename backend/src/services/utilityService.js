@@ -94,6 +94,9 @@ export async function updateUtility(utilityId, payload, branchId) {
   if (payload.originalPrice !== undefined && Number(payload.originalPrice) < 0) throw new AppError("Original price cannot be negative", 400);
   if (payload.retailPrice !== undefined && Number(payload.retailPrice) < 0) throw new AppError("Retail price cannot be negative", 400);
 
+  const targetBranchId = payload.branchId || branchId;
+  const originalBranchId = payload.originalBranchId || branchId;
+
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -102,17 +105,50 @@ export async function updateUtility(utilityId, payload, branchId) {
       if (!name) throw new AppError("Utility name is required", 400);
       await client.query("UPDATE utilities SET name=$2 WHERE utility_id=$1", [utilityId, name]);
     }
-    const result = await client.query(
-      `UPDATE branch_utility_inventory
-       SET stock_quantity = COALESCE($3, stock_quantity),
-           original_price = COALESCE($4, original_price),
-           retail_price = COALESCE($5, retail_price),
-           updated_at = NOW()
-       WHERE branch_id=$1 AND utility_id=$2
-       RETURNING *`,
-      [branchId, utilityId, payload.stockQuantity === undefined ? null : Number(payload.stockQuantity), payload.originalPrice === undefined ? null : Number(payload.originalPrice), payload.retailPrice === undefined ? null : Number(payload.retailPrice)],
-    );
-    if (!result.rows[0]) throw new AppError("Utility not found in this branch", 404);
+
+    if (targetBranchId !== originalBranchId) {
+      const source = await client.query(
+        "SELECT stock_quantity, original_price, retail_price FROM branch_utility_inventory WHERE branch_id=$1 AND utility_id=$2",
+        [originalBranchId, utilityId],
+      );
+      if (!source.rows[0]) throw new AppError("Utility not found in the original branch", 404);
+
+      const stockQuantity = payload.stockQuantity === undefined ? source.rows[0].stock_quantity : Number(payload.stockQuantity);
+      const originalPrice = payload.originalPrice === undefined ? source.rows[0].original_price : Number(payload.originalPrice);
+      const retailPrice = payload.retailPrice === undefined ? source.rows[0].retail_price : Number(payload.retailPrice);
+
+      await client.query(
+        `INSERT INTO branch_utility_inventory
+          (branch_id, utility_id, stock_quantity, original_price, retail_price, updated_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT (branch_id, utility_id)
+         DO UPDATE SET stock_quantity=EXCLUDED.stock_quantity,
+                       original_price=EXCLUDED.original_price,
+                       retail_price=EXCLUDED.retail_price,
+                       is_archived=FALSE,
+                       archived_at=NULL,
+                       updated_at=NOW()`,
+
+        [targetBranchId, utilityId, stockQuantity, originalPrice, retailPrice],
+      );
+      await client.query(
+        "DELETE FROM branch_utility_inventory WHERE branch_id=$1 AND utility_id=$2",
+        [originalBranchId, utilityId],
+      );
+    } else {
+      const result = await client.query(
+        `UPDATE branch_utility_inventory
+         SET stock_quantity = COALESCE($3, stock_quantity),
+             original_price = COALESCE($4, original_price),
+             retail_price = COALESCE($5, retail_price),
+             updated_at = NOW()
+         WHERE branch_id=$1 AND utility_id=$2
+         RETURNING *`,
+        [targetBranchId, utilityId, payload.stockQuantity === undefined ? null : Number(payload.stockQuantity), payload.originalPrice === undefined ? null : Number(payload.originalPrice), payload.retailPrice === undefined ? null : Number(payload.retailPrice)],
+      );
+      if (!result.rows[0]) throw new AppError("Utility not found in this branch", 404);
+    }
+
     await client.query("COMMIT");
     const row = await query(
       `SELECT u.utility_id, u.name, bi.branch_id, b.name AS branch_name,
@@ -121,7 +157,7 @@ export async function updateUtility(utilityId, payload, branchId) {
        FROM branch_utility_inventory bi JOIN utilities u ON u.utility_id=bi.utility_id
        JOIN branches b ON b.branch_id=bi.branch_id
        WHERE bi.branch_id=$1 AND bi.utility_id=$2`,
-      [branchId, utilityId],
+      [targetBranchId, utilityId],
     );
     return normalizeUtility(row.rows[0]);
   } catch (err) {
@@ -255,14 +291,14 @@ export async function updateUtilitySale(saleId, payload, branchId) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const existing = await client.query("SELECT * FROM utility_sales WHERE utility_sale_id=$1 AND branch_id=$2 FOR UPDATE", [saleId, branchId]);
+    const existing = await client.query("SELECT * FROM utility_sales WHERE utility_sale_id=$1 FOR UPDATE", [saleId]);
     if (!existing.rows[0]) throw new AppError("Utility sale not found", 404);
     const oldSale = existing.rows[0];
 
     await client.query(
       `UPDATE branch_utility_inventory SET stock_quantity=stock_quantity+$3, updated_at=NOW()
        WHERE branch_id=$1 AND utility_id=$2`,
-      [branchId, oldSale.utility_id, Number(oldSale.sale_quantity)],
+      [oldSale.branch_id, oldSale.utility_id, Number(oldSale.sale_quantity)],
     );
 
     if (payload.customerId) {
@@ -284,10 +320,10 @@ export async function updateUtilitySale(saleId, payload, branchId) {
       [branchId, payload.utilityId, quantity],
     );
     await client.query(
-      `UPDATE utility_sales SET utility_id=$2, customer_id=$3, customer_name=$4,
-       sale_quantity=$5, unit_price=$6, total_amount=$7, date_updated=NOW()
+      `UPDATE utility_sales SET branch_id=$2, utility_id=$3, customer_id=$4, customer_name=$5,
+       sale_quantity=$6, unit_price=$7, total_amount=$8, date_updated=NOW()
        WHERE utility_sale_id=$1`,
-      [saleId, payload.utilityId, payload.customerId || null, payload.customerName?.trim() || null, quantity, unitPrice, Number((quantity * unitPrice).toFixed(2))],
+      [saleId, branchId, payload.utilityId, payload.customerId || null, payload.customerName?.trim() || null, quantity, unitPrice, Number((quantity * unitPrice).toFixed(2))],
     );
     await client.query("COMMIT");
     return getUtilitySaleById(saleId, branchId);

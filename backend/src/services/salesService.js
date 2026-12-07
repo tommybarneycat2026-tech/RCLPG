@@ -316,7 +316,7 @@ export async function listSales({
   const salesCountResult = await query(
     `SELECT COUNT(*)::int AS total
      FROM sales_records sr
-     JOIN customers c ON c.customer_id = sr.customer_id
+     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      ${salesBaseWhere}`,
@@ -327,7 +327,7 @@ export async function listSales({
     `SELECT COUNT(*)::int AS total
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
-    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     ${paymentBaseWhere}
@@ -353,6 +353,7 @@ export async function listSales({
       c.name AS customer_name,
       c.location,
       c.phone_number,
+      ct.name AS customer_type_name,
       p.brand,
       p.weight_class,
       bi.status AS product_status,
@@ -362,7 +363,8 @@ export async function listSales({
       sr.date_created AS log_date,
       'sale' AS entry_type
    FROM sales_records sr
-   JOIN customers c ON c.customer_id = sr.customer_id
+   JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+   LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
    JOIN lpg_products p ON p.product_id = sr.product_id
    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
    LEFT JOIN (
@@ -429,7 +431,7 @@ export async function listSales({
       'payment' AS entry_type
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
-    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     ${paymentBaseWhere}
@@ -437,6 +439,10 @@ export async function listSales({
     AND COALESCE(ch.balance_paid, 0) > 0
     ORDER BY ch.date_paid DESC`,
     paymentParams,
+  );
+
+  const customerTypeBySaleId = new Map(
+    salesDataResult.rows.map((row) => [row.sale_id, row.customer_type_name || null]),
   );
 
   const paymentMap = new Map();
@@ -449,6 +455,7 @@ export async function listSales({
   
     .map((row) => ({
       ...row,
+      customer_type_name: row.customer_type_name || customerTypeBySaleId.get(row.sale_id) || null,
       sale_quantity: row.sale_quantity ? Number(row.sale_quantity) : null,
       unit_price: Number(row.unit_price),
       total_amount: Number(row.total_amount),
@@ -489,7 +496,7 @@ export async function getSaleById(saleId) {
             empty_p.brand AS empty_tank_brand,
             empty_p.weight_class AS empty_tank_weight_class
      FROM sales_records sr
-     JOIN customers c ON c.customer_id = sr.customer_id
+     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = sr.product_id
      LEFT JOIN lpg_products empty_p ON empty_p.product_id = sr.empty_tank_product_id
@@ -639,6 +646,7 @@ export async function createSale(payload) {
           municipalityCode: payload.municipalityCode,
           barangayCode: payload.barangayCode,
           streetAddress: payload.streetAddress,
+          customerTypeId: payload.customerTypeId,
           branchId: effectiveBranchId,
         },
         client,
@@ -943,7 +951,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
       'sale' AS entry_type,
       ${sqlManilaDate('sr.date_created')} AS log_date
     FROM sales_records sr
-    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     LEFT JOIN (
@@ -981,6 +989,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
       c.name AS customer_name,
       c.location,
       c.phone_number,
+      ct.name AS customer_type_name,
       p.brand,
       p.weight_class,
       bi.status AS product_status,
@@ -990,14 +999,12 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
       ${sqlManilaDate('ch.date_paid')} AS log_date
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
-    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
-    WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
-      ${shiftedPayment.whereClause}
-      ${shiftedPaymentBranchWhere}
-      AND ch.payment_option = 'Credit'
-      AND COALESCE(ch.balance_paid, 0) > 0
+    ${paymentBaseWhere}
+    AND ch.payment_option = 'Credit'
+    AND COALESCE(ch.balance_paid, 0) > 0
   `;
 
   const result = await query(
@@ -1357,7 +1364,7 @@ export async function getReportRows(period, startDate, endDate, branchId = null)
       c.name AS customer_name, c.location, c.phone_number,
       p.brand, p.weight_class, bi.status AS product_status
     FROM sales_records sr
-    JOIN customers c ON c.customer_id = sr.customer_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')

@@ -28,8 +28,8 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-full flex flex-col">
       <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid h-24 grid-cols-[1fr_auto_1fr] items-center gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="grid h-24 grid-cols-[2fr_auto_1fr] items-center gap-4">
             <div className="flex items-center space-x-4">
               <img
                 src={Logo}
@@ -37,13 +37,13 @@ export default function Layout({ children }) {
                 onError={(e) => {
                   e.currentTarget.src = "https://placehold.co/80x80?text=RCLPG";
                 }}
-                className="h-16 w-16 object-contain rounded-xl shadow-sm border border-slate-100"
+                className="h-16 w-16 shrink-0 object-contain rounded-xl shadow-sm border border-slate-100"
               />
-              <div>
-                <span className="block text-lg font-black text-slate-900 tracking-tight leading-none">
+              <div className="flex flex-col">
+                <span className="text-lg font-black text-slate-900 tracking-tight leading-none">
                   RCLPG Portal
                 </span>
-                <span className="text-[11px] text-red-600 font-bold tracking-wider uppercase mt-1.5 block">
+                <span className="text-[11px] text-red-600 font-bold tracking-wider uppercase mt-1">
                   {currentBranch?.name || (admin?.branchId ? 'Assigned Branch' : 'All Branches')}
                 </span>
               </div>
@@ -87,7 +87,7 @@ export default function Layout({ children }) {
 
             <button
               type="button"
-              className="xl:hidden justify-self-end text-slate-600 p-2 rounded-xl"
+              className="xl:hidden col-start-3 justify-self-end text-slate-600 min-h-[40px] min-w-[40px] flex items-center justify-center p-2 rounded-xl"
               aria-label="Toggle menu"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen((v) => !v)}
@@ -120,7 +120,7 @@ export default function Layout({ children }) {
             />
           )}
           <div
-            className={`fixed top-0 right-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "translate-x-full"}`}
+            className={`fixed top-0 right-0 z-50 flex h-full w-full flex-col border-l border-slate-200 bg-white shadow-2xl transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "translate-x-full"}`}
           >
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-4">
               <div>
@@ -129,7 +129,7 @@ export default function Layout({ children }) {
               </div>
               <button
                 type="button"
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-slate-100"
                 aria-label="Close menu"
                 onClick={() => setMobileOpen(false)}
               >
@@ -138,10 +138,10 @@ export default function Layout({ children }) {
                 </svg>
               </button>
             </div>
-            <nav className="flex-1 space-y-2 px-4 py-4" aria-label="Mobile Navigation">
+            <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-label="Mobile Navigation">
               <Link
                 to="/dashboard"
-                className="block rounded-xl px-3 py-2.5 text-sm font-bold text-red-600 bg-red-50"
+                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-red-600 bg-red-50"
                 onClick={() => setMobileOpen(false)}
               >
                 Dashboard & Sales
@@ -150,7 +150,7 @@ export default function Layout({ children }) {
               <MobileSalesLogNavDropdown onNavigate={() => setMobileOpen(false)} />
               <Link
                 to="/credit-logs"
-                className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
+                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm text-slate-600 hover:bg-slate-100"
                 onClick={() => setMobileOpen(false)}
               >
                 Credit Logs
@@ -158,7 +158,7 @@ export default function Layout({ children }) {
               {isAdministrator && (
                 <Link
                   to="/admin/profile"
-                  className="block rounded-xl px-3 py-2.5 text-sm text-slate-600 hover:bg-slate-100"
+                  className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm text-slate-600 hover:bg-slate-100"
                   onClick={() => setMobileOpen(false)}
                 >
                   Admin Profile
@@ -171,7 +171,7 @@ export default function Layout({ children }) {
                     setProfileOpen(true);
                     setMobileOpen(false);
                   }}
-                  className="block w-full rounded-xl px-3 py-2.5 text-left text-sm text-slate-600 hover:bg-slate-100"
+                  className="flex w-full min-h-[40px] items-center rounded-xl px-3 py-3 text-left text-sm text-slate-600 hover:bg-slate-100"
                 >
                   Profile
                 </button>
@@ -181,7 +181,7 @@ export default function Layout({ children }) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full rounded-lg bg-slate-800 px-3 py-2.5 text-xs font-bold text-white"
+                className="w-full min-h-[40px] rounded-lg bg-slate-800 px-3 py-3 text-xs font-bold text-white"
               >
                 Logout
               </button>
@@ -190,7 +190,7 @@ export default function Layout({ children }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6">
         {children}
       </main>
 

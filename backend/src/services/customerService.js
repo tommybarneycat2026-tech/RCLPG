@@ -20,6 +20,21 @@ async function getCustomerLocationColumns(db = { query }) {
   return customerLocationColumnsCache;
 }
 
+async function validateCustomerType(customerTypeId, db = { query }) {
+  if (!customerTypeId) return;
+  const executor = typeof db === 'function' ? db : db?.query;
+  if (typeof executor !== 'function') {
+    throw new AppError('Database query executor is unavailable', 500);
+  }
+  const result = await executor(
+    `SELECT customer_type_id FROM customer_type WHERE customer_type_id = $1`,
+    [customerTypeId],
+  );
+  if (!result.rows[0]) {
+    throw new AppError('Selected customer type does not exist', 400);
+  }
+}
+
 function customerLocationSelect(prefix = 'c') {
   return customerLocationColumnsCache
     ? ['province_code', 'municipality_code', 'barangay_code', 'street_address']
@@ -30,8 +45,13 @@ function customerLocationSelect(prefix = 'c') {
     : 'NULL AS province_code, NULL AS municipality_code, NULL AS barangay_code, NULL AS street_address';
 }
 
-export async function listCustomers(search = '', branchId = null, includeArchived = false) {
+export async function listCustomers(search = '', branchId = null, includeArchived = false, customerTypeId = null) {
   const params = [search, `%${search}%`, includeArchived];
+  let typeClause = '';
+  if (customerTypeId) {
+    params.push(customerTypeId);
+    typeClause = `AND c.customer_type_id = $${params.length}`;
+  }
   if (branchId) params.push(branchId);
   await getCustomerLocationColumns(query);
 
@@ -39,11 +59,13 @@ export async function listCustomers(search = '', branchId = null, includeArchive
     `SELECT c.customer_id, c.name, c.location,
             ${customerLocationSelect('c')},
             c.phone_number, c.branch_id, b.name AS branch_name,
+            c.customer_type_id, ct.name AS customer_type_name,
             c.is_archived, c.archived_at, c.created_at,
             COALESCE(lpg.total_lpg_bought, 0)::int AS total_lpg_bought,
             lpg.latest_lpg_purchase_date
      FROM customers c
      LEFT JOIN branches b ON b.branch_id = c.branch_id
+     LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
      LEFT JOIN (
        SELECT sr.customer_id,
               sr.branch_id,
@@ -55,8 +77,9 @@ export async function listCustomers(search = '', branchId = null, includeArchive
        GROUP BY sr.customer_id, sr.branch_id
      ) lpg ON lpg.customer_id = c.customer_id AND lpg.branch_id = c.branch_id
      WHERE ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2)
-     ${includeArchived ? 'AND c.is_archived = $3' : 'AND c.is_archived = $3'}
-     ${branchId ? 'AND c.branch_id = $4' : ''}
+     AND c.is_archived = $3
+     ${typeClause}
+     ${branchId ? `AND c.branch_id = $${params.length}` : ''}
      ORDER BY c.name ASC`,
     params
   );
@@ -69,23 +92,29 @@ export async function getCustomerById(customerId, client = null, branchId = null
   const params = branchId ? [customerId, branchId] : [customerId];
   await getCustomerLocationColumns(db);
   const result = await db.query(
-    `SELECT customer_id, name, location,
-            ${customerLocationSelect('')},
-            phone_number, branch_id, created_at, is_archived, archived_at
-     FROM customers WHERE customer_id = $1${branchClause}`,
+    `SELECT c.customer_id, c.name, c.location,
+            ${customerLocationSelect('c')},
+            c.phone_number, c.branch_id, c.customer_type_id,
+            ct.name AS customer_type_name,
+            c.created_at, c.is_archived, c.archived_at
+     FROM customers c
+     LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
+     WHERE c.customer_id = $1${branchClause.replace('branch_id', 'c.branch_id')}`,
     params,
   );
   return result.rows[0] || null;
 }
 
-export async function createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress }, client = null) {
+export async function createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, client = null) {
   if (!branchId) throw new AppError('Select a specific branch before creating a customer', 400);
+  if (!customerTypeId) throw new AppError('Customer type is required', 400);
   const db = client || { query };
+  await validateCustomerType(customerTypeId, db);
   const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, db);
   const finalLocation = resolved ? resolved.location : (location?.trim() || null);
   const availableColumns = await getCustomerLocationColumns(db);
-  const columns = ['name', 'location', 'phone_number', 'branch_id'];
-  const values = [name.trim(), finalLocation, phoneNumber?.trim() || null, branchId];
+  const columns = ['name', 'location', 'phone_number', 'branch_id', 'customer_type_id'];
+  const values = [name.trim(), finalLocation, phoneNumber?.trim() || null, branchId, customerTypeId];
   if (resolved) {
     if (availableColumns.has('province_code')) { columns.push('province_code'); values.push(resolved.provinceCode); }
     if (availableColumns.has('municipality_code')) { columns.push('municipality_code'); values.push(resolved.municipalityCode); }
@@ -98,17 +127,33 @@ export async function createCustomer({ name, location, phoneNumber, branchId, pr
      VALUES (${placeholders})
      RETURNING customer_id, name, location,
                ${customerLocationSelect('')},
-               phone_number, branch_id, created_at, is_archived, archived_at`,
+               phone_number, branch_id, customer_type_id,
+               created_at, is_archived, archived_at`,
     values,
   );
-  return result.rows[0];
+  const created = result.rows[0];
+  const typeResult = await db.query(
+    `SELECT name AS customer_type_name FROM customer_type WHERE customer_type_id = $1`,
+    [created.customer_type_id],
+  );
+  return { ...created, customer_type_name: typeResult.rows[0]?.customer_type_name || null };
 }
 
-export async function updateCustomer(customerId, { name, location, phoneNumber, provinceCode, municipalityCode, barangayCode, streetAddress }, branchId = null) {
+export async function updateCustomer(customerId, { name, location, phoneNumber, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, branchId = null) {
+  if (customerTypeId) await validateCustomerType(customerTypeId);
   const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress });
   const params = [customerId, name.trim(), phoneNumber?.trim() || null];
   const sets = ['name = $2', 'phone_number = $3'];
   let index = 4;
+
+  if (customerTypeId !== undefined) {
+    if (customerTypeId) {
+      sets.push(`customer_type_id = $${index++}`);
+      params.push(customerTypeId);
+    } else {
+      sets.push('customer_type_id = NULL');
+    }
+  }
 
   const availableColumns = await getCustomerLocationColumns({ query });
   if (resolved) {
@@ -133,11 +178,17 @@ export async function updateCustomer(customerId, { name, location, phoneNumber, 
      WHERE customer_id = $1${branchClause}
      RETURNING customer_id, name, location,
                ${customerLocationSelect('')},
-               phone_number, is_archived, archived_at, created_at`,
+               phone_number, branch_id, customer_type_id,
+               is_archived, archived_at, created_at`,
     params,
   );
   if (!result.rows[0]) throw new AppError('Customer not found', 404);
-  return result.rows[0];
+  const updated = result.rows[0];
+  const typeResult = await query(
+    `SELECT name AS customer_type_name FROM customer_type WHERE customer_type_id = $1`,
+    [updated.customer_type_id],
+  );
+  return { ...updated, customer_type_name: typeResult.rows[0]?.customer_type_name || null };
 }
 
 export async function updateCustomerLocation(
@@ -174,7 +225,7 @@ export async function archiveCustomer(customerId, branchId = null) {
 }
 
 export async function findOrCreateCustomer(
-  { name, location, phoneNumber, customerId, branchId, provinceCode, municipalityCode, barangayCode, streetAddress },
+  { name, location, phoneNumber, customerId, branchId, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId },
   client = null,
 ) {
   if (customerId) {
@@ -182,7 +233,7 @@ export async function findOrCreateCustomer(
     if (!existing) throw new AppError('Customer not found', 404);
     return existing;
   }
-  return createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress }, client);
+  return createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, client);
 }
 
 export const ALERT_START_DAY = 25;
@@ -198,176 +249,189 @@ export const OVERDUE_61_90_START_DAY = 61;
 export const OVERDUE_61_90_END_DAY = 90;
 export const OVERDUE_90_PLUS_START_DAY = 91;
 
-export async function getPurchaseInsights({ page = 1, limit = 10, branchId = null } = {}) {
+async function resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress } = {}, db = { query }) {
+  const executor = typeof db === 'function' ? db : db?.query;
+  if (typeof executor !== 'function') {
+    throw new AppError('Database query executor is unavailable', 500);
+  }
+  if (!provinceCode && !municipalityCode && !barangayCode && !streetAddress) return null;
+  if (!provinceCode || !municipalityCode || !barangayCode) {
+    throw new AppError('Province, city / municipality, and barangay are required', 400);
+  }
+
+  const result = await executor(
+    `SELECT p.name AS province_name, p.kind AS province_kind,
+            m.name AS municipality_name, b.name AS barangay_name
+     FROM barangays b
+     JOIN municipalities m ON m.code = b.municipality_code
+     JOIN provinces p ON p.code = m.province_code
+     WHERE p.code = $1 AND m.code = $2 AND b.code = $3`,
+    [provinceCode, municipalityCode, barangayCode],
+  );
+  if (!result.rows[0]) throw new AppError('Selected location is invalid', 400);
+  const row = result.rows[0];
+  const provinceName = row.province_kind === 'ncr' ? 'Metro Manila' : row.province_name;
+  return {
+    provinceCode,
+    municipalityCode,
+    barangayCode,
+    streetAddress: streetAddress?.trim() || null,
+    location: `${row.barangay_name}, ${row.municipality_name}, ${provinceName}${streetAddress?.trim() ? `, ${streetAddress.trim()}` : ''}`,
+  };
+}
+
+export async function getPurchaseInsights({ page = 1, limit = 10, branchId = null, search = '', provinceCode = '', municipalityCode = '', barangayCode = '', customerTypeId = '', purchaseFilter = 'all' } = {}) {
+  await getCustomerLocationColumns({ query });
+  const availableLocationColumns = customerLocationColumnsCache || new Set();
   const params = [];
-  let branchClause = '';
+  let filterClauses = '';
+
   if (branchId) {
     params.push(branchId);
-    branchClause = ' AND c.branch_id = $1';
+    filterClauses += ` AND c.branch_id = $${params.length}`;
   }
+  if (search) {
+    params.push(`%${search}%`);
+    filterClauses += ` AND (c.name ILIKE $${params.length} OR c.location ILIKE $${params.length} OR c.phone_number ILIKE $${params.length})`;
+  }
+  if (provinceCode && availableLocationColumns.has('province_code')) {
+    params.push(provinceCode);
+    filterClauses += ` AND c.province_code = $${params.length}`;
+  }
+  if (municipalityCode && availableLocationColumns.has('municipality_code')) {
+    params.push(municipalityCode);
+    filterClauses += ` AND c.municipality_code = $${params.length}`;
+  }
+  if (barangayCode && availableLocationColumns.has('barangay_code')) {
+    params.push(barangayCode);
+    filterClauses += ` AND c.barangay_code = $${params.length}`;
+  }
+  if (customerTypeId) {
+    params.push(customerTypeId);
+    filterClauses += ` AND c.customer_type_id = $${params.length}`;
+  }
+
+  const customerCteParams = [...params];
+  let purchaseRangeClause = '';
+  if (purchaseFilter === '25_28') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 28';
+  else if (purchaseFilter === '29_30') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 29 AND 30';
+  else if (purchaseFilter === '25_30') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 30';
+  else if (purchaseFilter === '20_24') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 20 AND 24';
+  else if (purchaseFilter === '19_below') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date <= 19';
+  else purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 30';
 
   const customerCtes = `
     WITH customer_lpg AS (
-      SELECT c.customer_id,
-             c.name,
-             c.location,
-             c.phone_number,
-             c.branch_id,
-             b.name AS branch_name,
+      SELECT c.customer_id, c.name, c.location, c.branch_id,
+             c.phone_number, c.customer_type_id, b.name AS branch_name,
              COALESCE(SUM(sr.sale_quantity), 0)::int AS total_lpg_bought,
              MAX(sr.date_created) AS latest_lpg_purchase_date
       FROM customers c
       LEFT JOIN branches b ON b.branch_id = c.branch_id
-      JOIN sales_records sr
-        ON sr.customer_id = c.customer_id
-       AND sr.branch_id = c.branch_id
-      JOIN lpg_products p ON p.product_id = sr.product_id
-      WHERE c.is_archived = FALSE
+      LEFT JOIN sales_records sr ON sr.customer_id = c.customer_id
+        AND sr.branch_id = c.branch_id
         AND sr.status IN ('Active', 'Finished')
-        ${branchClause}
-      GROUP BY c.customer_id, c.name, c.location, c.phone_number,
-               c.branch_id, b.name
-    ),
-    customer_insights AS (
-      SELECT cl.*,
-             ((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Manila')::date
-              - latest_lpg_purchase_date::date)::int AS days_since_last_purchase
-      FROM customer_lpg cl
-    )
-  `;
+      WHERE c.is_archived = FALSE ${filterClauses}
+      GROUP BY c.customer_id, c.name, c.location, c.branch_id, c.phone_number,
+               c.customer_type_id, b.name
+    )`;
 
   const topResult = await query(
     `${customerCtes}
-     SELECT customer_id, name, location, total_lpg_bought, branch_name
-     FROM customer_insights
+     SELECT customer_id, name, location, branch_id, branch_name, total_lpg_bought, latest_lpg_purchase_date
+     FROM customer_lpg
      WHERE total_lpg_bought > 0
-     ORDER BY total_lpg_bought DESC,
-              latest_lpg_purchase_date DESC,
-              name ASC
+     ORDER BY total_lpg_bought DESC, name ASC
      LIMIT 3`,
-    params,
+    customerCteParams,
   );
 
-  const breakdownResult = await query(
-    `${customerCtes}
+  const countsResult = await query(
+    `${customerCtes},
+     aging AS (
+       SELECT customer_id,
+              CASE
+                WHEN latest_lpg_purchase_date IS NULL THEN NULL
+                ELSE CURRENT_DATE - latest_lpg_purchase_date::date
+              END AS days_since
+       FROM customer_lpg
+       WHERE total_lpg_bought > 0
+     )
      SELECT
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${ALERT_START_DAY} AND ${ALERT_END_DAY}
-       )::int AS close_count,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${NEAR_29_30_START_DAY} AND ${ALERT_END_DAY}
-       )::int AS days_29_30,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${NEAR_25_28_START_DAY} AND ${NEAR_25_28_END_DAY}
-       )::int AS days_25_28,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${EARLY_WARNING_START_DAY} AND ${EARLY_WARNING_END_DAY}
-       )::int AS early_warning_count,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase >= ${OVERDUE_FROM_DAY}
-       )::int AS overdue_count,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${OVERDUE_FROM_DAY} AND ${OVERDUE_31_60_END_DAY}
-       )::int AS days_31_60,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase BETWEEN ${OVERDUE_61_90_START_DAY} AND ${OVERDUE_61_90_END_DAY}
-       )::int AS days_61_90,
-       COUNT(*) FILTER (
-         WHERE days_since_last_purchase >= ${OVERDUE_90_PLUS_START_DAY}
-       )::int AS days_90_plus
-     FROM customer_insights
-     -- Invariants: 29-30 + 25-28 = close_count; 31-60 + 61-90 + 90+ = overdue_count.
-    `,
-    params,
-  );
-
-  const countResult = await query(
-    `${customerCtes}
-     SELECT COUNT(*)::int AS total
-     FROM customer_insights
-     WHERE days_since_last_purchase BETWEEN ${ALERT_START_DAY} AND ${ALERT_END_DAY}`,
-    params,
+       COUNT(*) FILTER (WHERE days_since BETWEEN 29 AND 30)::int AS near_29_30,
+       COUNT(*) FILTER (WHERE days_since BETWEEN 25 AND 28)::int AS near_25_28,
+       COUNT(*) FILTER (WHERE days_since BETWEEN 20 AND 24)::int AS early_warning,
+       COUNT(*) FILTER (WHERE days_since BETWEEN 31 AND 60)::int AS overdue_31_60,
+       COUNT(*) FILTER (WHERE days_since BETWEEN 61 AND 90)::int AS overdue_61_90,
+       COUNT(*) FILTER (WHERE days_since >= 91)::int AS overdue_90_plus
+     FROM aging`,
+    customerCteParams,
   );
 
   const offset = (page - 1) * limit;
   const alertParams = [...params, limit, offset];
-  const limitPlaceholder = alertParams.length - 1;
-  const offsetPlaceholder = alertParams.length;
-  const alertsResult = await query(
+  const limitIndex = params.length + 1;
+  const offsetIndex = params.length + 2;
+  const alertResult = await query(
     `${customerCtes}
-     SELECT customer_id, name, location, phone_number, branch_name,
-            total_lpg_bought, latest_lpg_purchase_date, days_since_last_purchase
-     FROM customer_insights
-     WHERE days_since_last_purchase BETWEEN ${ALERT_START_DAY} AND ${ALERT_END_DAY}
-     ORDER BY days_since_last_purchase DESC, name ASC
-     LIMIT $${limitPlaceholder} OFFSET $${offsetPlaceholder}`,
+     SELECT c.customer_id, c.name, c.location, c.branch_id, c.branch_name,
+            c.phone_number, c.total_lpg_bought, c.latest_lpg_purchase_date,
+            GREATEST(0, CURRENT_DATE - c.latest_lpg_purchase_date::date)::int AS days_since,
+            GREATEST(0, CURRENT_DATE - c.latest_lpg_purchase_date::date)::int AS days_since_last_purchase
+     FROM customer_lpg c
+     WHERE c.total_lpg_bought > 0
+       AND c.latest_lpg_purchase_date IS NOT NULL
+       ${purchaseRangeClause}
+     ORDER BY c.latest_lpg_purchase_date ASC
+     LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
     alertParams,
   );
 
-  const total = countResult.rows[0]?.total || 0;
+  const countParams = [...params];
+  const alertCountResult = await query(
+    `${customerCtes}
+     SELECT COUNT(*)::int AS total
+     FROM customer_lpg c
+     WHERE c.total_lpg_bought > 0
+       AND c.latest_lpg_purchase_date IS NOT NULL
+       ${purchaseRangeClause}`,
+    countParams,
+  );
+
+  const counts = countsResult.rows[0] || {};
+  const closeCount = Number(counts.near_29_30 || 0) + Number(counts.near_25_28 || 0);
+  const overdueCount = Number(counts.overdue_31_60 || 0) + Number(counts.overdue_61_90 || 0) + Number(counts.overdue_90_plus || 0);
+  const total = Number(alertCountResult.rows[0]?.total || 0);
 
   return {
-    top_customers: topResult.rows.map((row) => ({
-      ...row,
-      total_lpg_bought: Number(row.total_lpg_bought || 0),
-    })),
-    close_count: breakdownResult.rows[0]?.close_count || 0,
-    early_warning_count: breakdownResult.rows[0]?.early_warning_count || 0,
+    top_customers: topResult.rows,
+    close_count: closeCount,
     close_breakdown: {
-      days_29_30: breakdownResult.rows[0]?.days_29_30 || 0,
-      days_25_28: breakdownResult.rows[0]?.days_25_28 || 0,
+      days_29_30: Number(counts.near_29_30 || 0),
+      days_25_28: Number(counts.near_25_28 || 0),
     },
-    overdue_count: breakdownResult.rows[0]?.overdue_count || 0,
+    early_warning_count: Number(counts.early_warning || 0),
+    overdue_count: overdueCount,
     overdue_breakdown: {
-      days_31_60: breakdownResult.rows[0]?.days_31_60 || 0,
-      days_61_90: breakdownResult.rows[0]?.days_61_90 || 0,
-      days_90_plus: breakdownResult.rows[0]?.days_90_plus || 0,
+      days_31_60: Number(counts.overdue_31_60 || 0),
+      days_61_90: Number(counts.overdue_61_90 || 0),
+      days_90_plus: Number(counts.overdue_90_plus || 0),
     },
-    alerts: alertsResult.rows.map((row) => ({
-      ...row,
-      total_lpg_bought: Number(row.total_lpg_bought || 0),
-      days_since_last_purchase: Number(row.days_since_last_purchase || 0),
-    })),
+    alerts: alertResult.rows,
     pagination: {
       page,
       limit,
       total,
-      totalPages: Math.ceil(total / limit) || 1,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
     },
   };
 }
 
-export async function resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, client = null) {
-  const db = client || { query };
-  const codes = [provinceCode, municipalityCode, barangayCode]
-    .map((code) => code == null ? '' : String(code));
-  const sentCount = codes.filter(Boolean).length;
-  if (sentCount > 0 && sentCount !== 3) {
-    throw new AppError('Province, city/municipality, and barangay are all required', 400);
-  }
-  if (sentCount === 0) return null;
-
-  const result = await db.query(
-    `SELECT p.name AS province_name, p.kind,
-            m.name AS municipality_name,
-            b.name AS barangay_name
-     FROM provinces p
-     JOIN municipalities m ON m.province_code = p.code
-     JOIN barangays b ON b.municipality_code = m.code
-     WHERE p.code = $1 AND m.code = $2 AND b.code = $3`,
-    codes,
+export async function listCustomerTypes() {
+  const result = await query(
+    `SELECT customer_type_id, name
+     FROM customer_type
+     ORDER BY name ASC`,
   );
-  if (!result.rows[0]) {
-    throw new AppError('The selected barangay, municipality, and province do not belong together', 400);
-  }
-
-  const row = result.rows[0];
-  const provinceName = row.kind === 'ncr' ? 'Metro Manila' : row.province_name;
-  return {
-    provinceCode: codes[0],
-    municipalityCode: codes[1],
-    barangayCode: codes[2],
-    streetAddress: streetAddress?.trim() || null,
-    location: `${row.barangay_name}, ${row.municipality_name}, ${provinceName}`,
-  };
+  return result.rows;
 }

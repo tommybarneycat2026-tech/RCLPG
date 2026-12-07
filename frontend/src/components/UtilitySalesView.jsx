@@ -4,10 +4,10 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import LoadingSpinner from "./LoadingSpinner";
 import Modal from "./Modal";
-import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import RecordUtilitySaleModal from "./RecordUtilitySaleModal";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
+import { DetailGrid, detailDeleteButtonClass, detailEditButtonClass } from "./DetailGrid";
 
 export default function UtilitySalesView() {
   const { isAdministrator } = useAuth();
@@ -47,18 +47,19 @@ export default function UtilitySalesView() {
     setMobileDetail({
       title: "Utility Sale Details",
       details: [
-        { label: "Date", value: new Date(row.date_created).toLocaleString() },
-        { label: "Utility", value: row.utility_name },
+        { label: "Date", value: row.date_created ? new Date(row.date_created).toLocaleString() : "-" },
+        { label: "Utility", value: row.utility_name || "-" },
         { label: "Customer", value: row.customer_name || "Walk-in" },
-        { label: "Quantity", value: row.sale_quantity },
+        { label: "Type", value: row.customer_type_name || "-" },
+        { label: "Quantity", value: row.sale_quantity ?? "-" },
         { label: "Unit Price", value: formatCurrency(row.unit_price) },
-        { label: "Total", value: formatCurrency(row.total_amount) },
+        { label: "Total", value: formatCurrency(row.total_amount), highlight: true },
         { label: "Branch", value: row.branch_name || "-" },
       ],
       footer: isAdministrator ? (
         <>
-          <button type="button" onClick={() => { setMobileDetail(null); setEditingSale(row); setSaleModalOpen(true); }} className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold">Edit</button>
-          <button type="button" onClick={() => { setMobileDetail(null); setDeleteTarget(row); }} className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-600">Delete</button>
+          <button type="button" onClick={() => { setMobileDetail(null); setDeleteTarget(row); }} className={detailDeleteButtonClass}>Delete</button>
+          <button type="button" onClick={() => { setMobileDetail(null); setEditingSale(row); setSaleModalOpen(true); }} className={detailEditButtonClass}>Edit</button>
         </>
       ) : null,
     });
@@ -98,10 +99,10 @@ export default function UtilitySalesView() {
         ))}{!sales.length && <p className="py-8 text-center text-sm text-slate-400">No utility sales found.</p>}</div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm"><table className="w-full min-w-[900px] text-left text-xs sm:text-sm whitespace-nowrap">
-          <thead className="bg-red-500 font-bold uppercase tracking-wider text-slate-100"><tr><th className="p-3">Date</th><th className="p-3">Utility</th><th className="p-3">Customer</th><th className="p-3 text-center">Qty</th><th className="p-3 text-center">Unit Price</th><th className="p-3 text-center">Total</th>{isAdministrator && <th className="p-3 text-center">Actions</th>}</tr></thead>
+          <thead className="bg-red-500 font-bold uppercase tracking-wider text-slate-100"><tr><th className="p-3">Date</th><th className="p-3">Utility</th><th className="p-3">Customer</th><th className="p-3">Type</th><th className="p-3 text-center">Qty</th><th className="p-3 text-center">Unit Price</th><th className="p-3 text-center">Total</th>{isAdministrator && <th className="p-3 text-center">Actions</th>}</tr></thead>
           <tbody className="font-medium text-slate-700">{sales.map((row) => (
-            <tr key={row.utility_sale_id} onClick={() => openDetails(row)} className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80"><td className="p-3">{new Date(row.date_created).toLocaleString()}</td><td className="p-3 font-bold">{row.utility_name}</td><td className="p-3">{row.customer_name || "Walk-in"}</td><td className="p-3 text-center">{row.sale_quantity}</td><td className="p-3 text-center">{formatCurrency(row.unit_price)}</td><td className="p-3 text-center font-black text-red-600">{formatCurrency(row.total_amount)}</td>{isAdministrator && <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}><button type="button" onClick={() => { setEditingSale(row); setSaleModalOpen(true); }} className="mr-2 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold">Edit</button><button type="button" onClick={() => setDeleteTarget(row)} className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600">Delete</button></td>}</tr>
-          ))}{!sales.length && <tr><td colSpan={isAdministrator ? 7 : 6} className="py-8 text-center text-slate-400">No utility sales found.</td></tr>}</tbody>
+            <tr key={row.utility_sale_id} onClick={() => openDetails(row)} className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80"><td className="p-3">{new Date(row.date_created).toLocaleString()}</td><td className="p-3 font-bold">{row.utility_name}</td><td className="p-3">{row.customer_name || "Walk-in"}</td><td className="p-3">{row.customer_type_name || "-"}</td><td className="p-3 text-center">{row.sale_quantity}</td><td className="p-3 text-center">{formatCurrency(row.unit_price)}</td><td className="p-3 text-center font-black text-red-600">{formatCurrency(row.total_amount)}</td>{isAdministrator && <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}><button type="button" onClick={() => { setEditingSale(row); setSaleModalOpen(true); }} className="mr-2 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold">Edit</button><button type="button" onClick={() => setDeleteTarget(row)} className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600">Delete</button></td>}</tr>
+          ))}{!sales.length && <tr><td colSpan={isAdministrator ? 8 : 7} className="py-8 text-center text-slate-400">No utility sales found.</td></tr>}</tbody>
         </table></div>
       )}
 
@@ -109,7 +110,22 @@ export default function UtilitySalesView() {
 
       {saleModalOpen && <RecordUtilitySaleModal open={saleModalOpen} editingSale={editingSale} onClose={() => { setSaleModalOpen(false); setEditingSale(null); }} onSuccess={loadData} />}
       {deleteTarget && <Modal title="Delete Utility Sale" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" onClick={deleteSale} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">Confirm Delete</button></>}><p className="text-sm text-slate-600">Delete this utility sale and restore <strong>{deleteTarget.sale_quantity}</strong> stock?</p></Modal>}
-      {mobileDetail && <ResponsiveDetailModal title={mobileDetail.title} onClose={() => setMobileDetail(null)} details={mobileDetail.details} footer={mobileDetail.footer} />}
+      {mobileDetail && (
+        <Modal
+          open={true}
+          title={mobileDetail.title}
+          onClose={() => setMobileDetail(null)}
+          size="lg"
+          compact
+        >
+          <DetailGrid details={mobileDetail.details} />
+          {mobileDetail.footer && (
+            <div className="mt-4 flex justify-end gap-2">
+              {mobileDetail.footer}
+            </div>
+          )}
+        </Modal>
+      )}
     </div>
   );
 }

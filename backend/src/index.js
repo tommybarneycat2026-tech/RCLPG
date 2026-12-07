@@ -8,6 +8,7 @@ import { notFound, errorHandler } from "./middleware/errorHandler.js";
 import authRoutes from "./routes/auth.routes.js";
 import productRoutes from "./routes/products.routes.js";
 import customerRoutes from "./routes/customers.routes.js";
+import customerTypeRoutes from "./routes/customer-types.routes.js";
 import salesRoutes from "./routes/sales.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import usersRoutes from "./routes/users.routes.js";
@@ -43,6 +44,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/products", productRoutes);
 app.use("/api/customers", customerRoutes);
+app.use("/api/customer-types", customerTypeRoutes);
 app.use("/api/sales", salesRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/users", usersRoutes);

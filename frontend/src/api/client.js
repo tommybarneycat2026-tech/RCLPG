@@ -200,6 +200,7 @@ export const api = {
     const qs = new URLSearchParams(params).toString();
     return request(`/customers${qs ? `?${qs}` : ""}`);
   },
+  getCustomerTypes: () => request("/customer-types"),
   getSales: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/sales?${qs}`);
@@ -309,6 +310,8 @@ export const api = {
   createBranch: (body) => request("/branches", { method: "POST", body: JSON.stringify(body) }),
   updateBranch: (branchId, body) => request(`/branches/${branchId}`, { method: "PUT", body: JSON.stringify(body) }),
   deactivateBranch: (branchId) => request(`/branches/${branchId}/deactivate`, { method: "PATCH" }),
+  createCustomer: (body) =>
+    request("/customers", { method: "POST", body: JSON.stringify(body) }),
   updateCustomer: (customerId, body) =>
     request(`/customers/${customerId}`, { method: "PUT", body: JSON.stringify(body) }),
   archiveCustomer: (customerId) =>

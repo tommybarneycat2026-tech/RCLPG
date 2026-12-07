@@ -2,9 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import Modal from "./Modal";
+import { useAuth } from "../context/AuthContext";
+import { modalLabelClass, modalFieldClass, modalDisabledFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass, modalInfoBoxClass, modalLiveTotalClass } from "./formStyles";
 
 export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editingSale = null }) {
+  const { isAdministrator, branches, admin } = useAuth();
   const { showToast } = useToast();
+  const [branchId, setBranchId] = useState(editingSale?.branch_id || admin?.branchId || branches[0]?.branch_id || "");
   const [utilities, setUtilities] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [utilityId, setUtilityId] = useState(editingSale?.utility_id || "");
@@ -16,13 +20,18 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
 
   useEffect(() => {
     if (!open) return;
-    Promise.all([api.getUtilities(), api.getCustomers({ limit: 100 })])
+    setBranchId(editingSale?.branch_id || admin?.branchId || branches[0]?.branch_id || "");
+  }, [open, editingSale, admin?.branchId, branches]);
+
+  useEffect(() => {
+    if (!open || !branchId) return;
+    Promise.all([api.getUtilities({ branchId }), api.getCustomers({ limit: 100, branchId })])
       .then(([utilityRes, customerRes]) => {
         setUtilities(editingSale ? (utilityRes.data || []) : (utilityRes.data || []).filter((row) => Number(row.stock_quantity) > 0));
         setCustomers(customerRes.data || []);
       })
       .catch((err) => showToast("Load Failed", err.message, "error"));
-  }, [open, editingSale, showToast]);
+  }, [open, editingSale, branchId, showToast]);
 
   useEffect(() => {
     if (!editingSale && utilityId) {
@@ -39,13 +48,14 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
     const qty = Number(quantity);
     const price = Number(unitPrice);
     if (!utilityId) return showToast("Validation Error", "Please select a utility.", "error");
+    if (!branchId) return showToast("Validation Error", "Please select a branch.", "error");
     if (!Number.isInteger(qty) || qty <= 0) return showToast("Validation Error", "Quantity must be a positive whole number.", "error");
     if (!Number.isFinite(price) || price < 0) return showToast("Validation Error", "Unit price cannot be negative.", "error");
     if (!editingSale && selectedUtility && qty > Number(selectedUtility.stock_quantity)) return showToast("Insufficient Stock", `Only ${selectedUtility.stock_quantity} available.`, "error");
 
     try {
       setSaving(true);
-      const body = { utilityId, quantity: qty, unitPrice: price, customerId: customerId || null, customerName: customerId ? "" : customerName.trim() };
+      const body = { utilityId, quantity: qty, unitPrice: price, customerId: customerId || null, customerName: customerId ? "" : customerName.trim(), branchId };
       if (editingSale) await api.updateUtilitySale(editingSale.utility_sale_id, body);
       else await api.createUtilitySale(body);
       showToast(editingSale ? "Utility Sale Updated" : "Utility Sale Recorded", editingSale ? "Utility sale updated successfully." : "Utility sale recorded successfully.");
@@ -61,19 +71,76 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
   if (!open) return null;
 
   return (
-    <Modal title={editingSale ? "Edit Utility Sale" : "Record Utility Sale"} onClose={onClose} size="lg" footer={<><button type="button" onClick={onClose} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="submit" form="utility-sale-form" disabled={saving} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">{saving ? "Saving..." : "Save"}</button></>}>
-      <form id="utility-sale-form" onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-        <label className="sm:col-span-2 text-xs font-bold uppercase text-slate-500">Utility
-          <select value={utilityId} onChange={(e) => setUtilityId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm">
+    <Modal
+      title={editingSale ? "Edit Utility Sale" : "Record Utility Sale"}
+      onClose={onClose}
+      size="compact"
+      compact
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>Cancel</button>
+          <button type="submit" form="utility-sale-form" disabled={saving} className={modalSuccessButtonClass}>{saving ? "Saving..." : "Save"}</button>
+        </>
+      }
+    >
+      <form id="utility-sale-form" onSubmit={submit} className="space-y-3">
+        <div>
+          <label htmlFor="utility-sale-branch" className={modalLabelClass}>Branch</label>
+          <select
+            id="utility-sale-branch"
+            value={branchId}
+            onChange={(e) => {
+              setBranchId(e.target.value);
+              setUtilityId("");
+              setCustomerId("");
+              setCustomerName("");
+            }}
+            disabled={!isAdministrator}
+            className={!isAdministrator ? modalDisabledFieldClass : modalFieldClass}
+          >
+            <option value="">Select Branch</option>
+            {branches.map((branch) => <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>)}
+            {!isAdministrator && admin?.branchId && !branches.length && (
+              <option value={admin.branchId}>Current Branch</option>
+            )}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="utility-sale-utility" className={modalLabelClass}>Utility</label>
+          <select id="utility-sale-utility" value={utilityId} onChange={(e) => setUtilityId(e.target.value)} className={modalFieldClass}>
             <option value="">Select Utility</option>{utilities.map((row) => <option key={row.utility_id} value={row.utility_id}>{row.name}</option>)}
           </select>
-        </label>
-        {selectedUtility && <div className="sm:col-span-2 rounded-xl bg-slate-50 p-3 text-sm"><span className="font-bold text-slate-500">Stock Available:</span> <span className="ml-2 font-black">{selectedUtility.stock_quantity}</span></div>}
-        <label className="text-xs font-bold uppercase text-slate-500">Quantity<input type="number" min="1" step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm" /></label>
-        <label className="text-xs font-bold uppercase text-slate-500">Unit Price<input type="number" min="0" step="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm" /></label>
-        <label className="text-xs font-bold uppercase text-slate-500">Customer<select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm"><option value="">Walk-in / No Customer</option>{customers.map((customer) => <option key={customer.customer_id} value={customer.customer_id}>{customer.name}</option>)}</select></label>
-        {!customerId && <label className="text-xs font-bold uppercase text-slate-500">Walk-in Name (optional)<input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer name" className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm normal-case" /></label>}
-        <div className="sm:col-span-2 rounded-xl border border-red-100 bg-red-50 p-3 text-right"><span className="text-xs font-bold uppercase text-red-500">Live Total</span><div className="text-xl font-black text-red-600">{formatCurrency(total)}</div></div>
+        </div>
+        {selectedUtility && (
+          <div className={modalInfoBoxClass}>
+            <span className="font-bold text-slate-500">Stock Available:</span>
+            <span className="ml-2 font-black text-slate-700">{selectedUtility.stock_quantity}</span>
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="utility-sale-quantity" className={modalLabelClass}>Quantity</label>
+            <input id="utility-sale-quantity" type="number" min="1" step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} className={modalFieldClass} />
+          </div>
+          <div>
+            <label htmlFor="utility-sale-unit-price" className={modalLabelClass}>Unit Price</label>
+            <input id="utility-sale-unit-price" type="number" min="0" step="0.01" value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className={modalFieldClass} />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="utility-sale-customer" className={modalLabelClass}>Customer</label>
+          <select id="utility-sale-customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={modalFieldClass}><option value="">Walk-in / No Customer</option>{customers.map((customer) => <option key={customer.customer_id} value={customer.customer_id}>{customer.name}</option>)}</select>
+        </div>
+        {!customerId && (
+          <div>
+            <label htmlFor="utility-sale-walk-in-name" className={modalLabelClass}>Walk-in Name (optional)</label>
+            <input id="utility-sale-walk-in-name" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="Customer name" className={modalFieldClass} />
+          </div>
+        )}
+        <div className={modalLiveTotalClass}>
+          <span className="text-[11px] font-bold uppercase text-red-500">Live Total</span>
+          <div className="text-lg font-black text-red-600">{formatCurrency(total)}</div>
+        </div>
       </form>
     </Modal>
   );

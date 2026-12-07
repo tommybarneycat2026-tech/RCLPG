@@ -6,11 +6,12 @@ import * as utilityService from "../services/utilityService.js";
 export const listUtilities = [
   q("search").optional().isString(),
   q("includeArchived").optional().isIn(["true", "false"]),
+  q("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const data = await utilityService.listUtilities({
       search: req.query.search || "",
       includeArchived: req.query.includeArchived === "true",
-      branchId: req.user?.branchId || null,
+      branchId: req.query.branchId || req.user?.branchId || null,
     });
     res.json({ success: true, data });
   }),
@@ -22,8 +23,9 @@ export const createUtility = [
   body("stockQuantity").isInt({ min: 0 }),
   body("originalPrice").isFloat({ min: 0 }),
   body("retailPrice").isFloat({ min: 0 }),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const data = await utilityService.createUtility(req.body, req.user?.branchId || null);
+    const data = await utilityService.createUtility(req.body, req.body.branchId || req.user?.branchId || null);
     broadcastRealtime("utilities:changed", { action: "created", utility: data });
     res.status(201).json({ success: true, data });
   }),
@@ -35,8 +37,10 @@ export const updateUtility = [
   body("stockQuantity").optional().isInt({ min: 0 }),
   body("originalPrice").optional().isFloat({ min: 0 }),
   body("retailPrice").optional().isFloat({ min: 0 }),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
+  body("originalBranchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const data = await utilityService.updateUtility(req.params.utilityId, req.body, req.user?.branchId || null);
+    const data = await utilityService.updateUtility(req.params.utilityId, req.body, req.body.branchId || req.user?.branchId || null);
     broadcastRealtime("utilities:changed", { action: "updated", utility: data });
     res.json({ success: true, data });
   }),
@@ -76,8 +80,9 @@ export const createUtilitySale = [
   body("unitPrice").isFloat({ min: 0 }),
   body("customerId").optional().isUUID(),
   body("customerName").optional().trim(),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const data = await utilityService.createUtilitySale(req.body, req.user?.branchId || null);
+    const data = await utilityService.createUtilitySale(req.body, req.body.branchId || req.user?.branchId || null);
     broadcastRealtime("utility_sales:changed", { action: "created", sale: data });
     broadcastRealtime("utilities:changed", { action: "stock-updated", utilityId: data.utility_id });
     res.status(201).json({ success: true, data });
@@ -91,8 +96,9 @@ export const updateUtilitySale = [
   body("unitPrice").isFloat({ min: 0 }),
   body("customerId").optional().isUUID(),
   body("customerName").optional().trim(),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
-    const data = await utilityService.updateUtilitySale(req.params.utilitySaleId, req.body, req.user?.branchId || null);
+    const data = await utilityService.updateUtilitySale(req.params.utilitySaleId, req.body, req.body.branchId || req.user?.branchId || null);
     broadcastRealtime("utility_sales:changed", { action: "updated", sale: data });
     broadcastRealtime("utilities:changed", { action: "stock-updated", utilityId: data.utility_id });
     res.json({ success: true, data });

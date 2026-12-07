@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import ModalOverlay from './ModalOverlay';
 
 const PERIODS = [
   { value: 'today', label: 'Today' },
@@ -79,8 +80,8 @@ export default function DownloadSalesReportModal({ onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="download-report-title">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 space-y-4">
+    <ModalOverlay onClose={onClose} closeDisabled={loading} labelledBy="download-report-title" size="md">
+      <div className="p-6 space-y-4">
         <h2 id="download-report-title" className="text-lg font-bold text-slate-900">Download Sales Report</h2>
         <p className="text-xs text-slate-500">Generate a professionally formatted PDF report with summary metrics and charts for the selected period.</p>
 
@@ -126,6 +127,6 @@ export default function DownloadSalesReportModal({ onClose }) {
           <button type="button" disabled={loading} onClick={handleDownload} className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60">{loading ? 'Generating...' : 'Download Report'}</button>
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

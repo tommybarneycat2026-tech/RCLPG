@@ -3,7 +3,7 @@ import { api } from "../api/client";
 
 const selectClassName = "w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm disabled:bg-slate-100 disabled:text-slate-400";
 
-export default function LocationSelect({ value, onChange, disabled = false, required = true }) {
+export default function LocationSelect({ value, onChange, disabled = false, required = true, compact = false }) {
   const cacheRef = useRef(new Map());
   const [provinces, setProvinces] = useState([]);
   const [municipalities, setMunicipalities] = useState([]);
@@ -65,17 +65,22 @@ export default function LocationSelect({ value, onChange, disabled = false, requ
 
   const update = (patch) => onChange({ ...value, ...patch });
 
+  const compactGridClassName = compact ? "grid grid-cols-1 gap-3 sm:grid-cols-3" : "grid grid-cols-1 gap-3 sm:grid-cols-3";
+  const compactSelectClassName = compact
+    ? "w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal normal-case text-slate-700 disabled:bg-slate-100 disabled:text-slate-400 disabled:font-normal"
+    : selectClassName;
+
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className="block text-[11px] font-bold uppercase text-slate-500">
+      <div className={compactGridClassName}>
+        <label className={compact ? "block min-w-0 text-[11px] font-bold uppercase text-slate-500" : "block text-[11px] font-bold uppercase text-slate-500"}>
           <span className="mb-1 block">Province</span>
           <select
             value={provinceCode}
             disabled={disabled || loading.provinces}
             required={required}
             onChange={(e) => update({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
-            className={selectClassName}
+            className={compactSelectClassName}
           >
             <option value="">{loading.provinces ? "Loading..." : "Select Province"}</option>
             {provinces.map((province) => (
@@ -84,14 +89,14 @@ export default function LocationSelect({ value, onChange, disabled = false, requ
           </select>
         </label>
 
-        <label className="block text-[11px] font-bold uppercase text-slate-500">
+        <label className={compact ? "block min-w-0 text-[11px] font-bold uppercase text-slate-500" : "block text-[11px] font-bold uppercase text-slate-500"}>
           <span className="mb-1 block">City / Municipality</span>
           <select
             value={municipalityCode}
             disabled={disabled || !provinceCode || loading.municipalities}
             required={required}
             onChange={(e) => update({ municipalityCode: e.target.value, barangayCode: "" })}
-            className={selectClassName}
+            className={compactSelectClassName}
           >
             <option value="">{loading.municipalities ? "Loading..." : "Select City / Municipality"}</option>
             {municipalities.map((municipality) => (
@@ -100,14 +105,14 @@ export default function LocationSelect({ value, onChange, disabled = false, requ
           </select>
         </label>
 
-        <label className="block text-[11px] font-bold uppercase text-slate-500">
+        <label className={compact ? "block min-w-0 text-[11px] font-bold uppercase text-slate-500" : "block text-[11px] font-bold uppercase text-slate-500"}>
           <span className="mb-1 block">Barangay</span>
           <select
             value={barangayCode}
             disabled={disabled || !municipalityCode || loading.barangays}
             required={required}
             onChange={(e) => update({ barangayCode: e.target.value })}
-            className={selectClassName}
+            className={compactSelectClassName}
           >
             <option value="">{loading.barangays ? "Loading..." : "Select Barangay"}</option>
             {barangays.map((barangay) => (

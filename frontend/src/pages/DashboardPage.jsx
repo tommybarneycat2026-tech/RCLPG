@@ -14,6 +14,7 @@ import { subscribeRealtime } from "../utils/realtime";
 import { getSalesEntrySummary } from "../utils/salesTable";
 import useIsMobile from "../hooks/useIsMobile";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
+import { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
 
 export default function DashboardPage() {
   const { showToast } = useToast();
@@ -125,31 +126,33 @@ export default function DashboardPage() {
     setMobileDetail({
       title: "Expense Details",
       details: [
-        { label: "Expense", value: item.expenses },
-        { label: "Amount", value: formatCurrency(item.amount) },
-        { label: "Date", value: formatDateLocale(item.date) },
+        { label: "Expense", value: item.expenses || "-" },
+        { label: "Amount", value: formatCurrency(item.amount), highlight: true },
+        { label: "Date", value: item.date ? formatDateLocale(item.date) : "-" },
       ],
+      layout: "grid",
+      highlightLabel: "Amount",
       footer: isAdministrator ? (
         <>
           <button
             type="button"
             onClick={() => {
               setMobileDetail(null);
-              openEditExpense(item);
+              setExpenseDeleteTarget(item);
             }}
-            className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-700"
+            className={detailDeleteButtonClass}
           >
-            Edit
+            Delete
           </button>
           <button
             type="button"
             onClick={() => {
               setMobileDetail(null);
-              setExpenseDeleteTarget(item);
+              openEditExpense(item);
             }}
-            className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-600"
+            className={detailEditButtonClass}
           >
-            Delete
+            Edit
           </button>
         </>
       ) : null,
@@ -603,6 +606,8 @@ export default function DashboardPage() {
           onClose={() => setMobileDetail(null)}
           details={mobileDetail.details}
           footer={mobileDetail.footer}
+          layout={mobileDetail.layout}
+          highlightLabel={mobileDetail.highlightLabel}
         />
       )}
 

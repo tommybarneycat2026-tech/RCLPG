@@ -7,11 +7,13 @@ import Modal from "./Modal";
 import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
+import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass, modalDisabledFieldClass } from "./formStyles";
 
-const emptyForm = { name: "", originalPrice: "", retailPrice: "", stockQuantity: "0" };
+const emptyForm = { name: "", originalPrice: "", retailPrice: "", stockQuantity: "0", branchId: "" };
+const utilityFieldClass = "mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 normal-case";
 
 export default function UtilitiesInventory() {
-  const { isAdministrator, branches } = useAuth();
+  const { isAdministrator, branches, admin } = useAuth();
   const { showToast } = useToast();
   const isMobile = useIsMobile();
   const [utilities, setUtilities] = useState([]);
@@ -67,7 +69,10 @@ export default function UtilitiesInventory() {
 
   const openAdd = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({
+      ...emptyForm,
+      branchId: branchFilter || (isAdministrator ? branches[0]?.branch_id : admin?.branchId) || "",
+    });
     setModalOpen(true);
   };
 
@@ -78,6 +83,7 @@ export default function UtilitiesInventory() {
       originalPrice: String(row.original_price),
       retailPrice: String(row.retail_price),
       stockQuantity: String(row.stock_quantity),
+      branchId: row.branch_id || "",
     });
     setModalOpen(true);
   };
@@ -108,6 +114,7 @@ export default function UtilitiesInventory() {
     const original = Number(form.originalPrice);
     const retail = Number(form.retailPrice);
     if (!String(form.name).trim()) return showToast("Validation Error", "Utility name is required.", "error");
+    if (!form.branchId) return showToast("Validation Error", "Branch is required.", "error");
     if (!Number.isInteger(stock) || stock < 0) return showToast("Validation Error", "Stock must be a whole number >= 0.", "error");
     if (!Number.isFinite(original) || original < 0 || !Number.isFinite(retail) || retail < 0) return showToast("Validation Error", "Prices cannot be negative.", "error");
 
@@ -115,10 +122,10 @@ export default function UtilitiesInventory() {
       setSaving(true);
       const existing = utilities.find((row) => row.name.toLowerCase() === form.name.trim().toLowerCase());
       if (editing) {
-        await api.updateUtility(editing.utility_id, { name: form.name.trim(), stockQuantity: stock, originalPrice: original, retailPrice: retail });
+        await api.updateUtility(editing.utility_id, { name: form.name.trim(), stockQuantity: stock, originalPrice: original, retailPrice: retail, branchId: form.branchId, originalBranchId: editing.branch_id });
         showToast("Utility Updated", "Utility inventory updated successfully.");
       } else {
-        await api.createUtility({ utilityId: existing?.utility_id || null, name: form.name.trim(), stockQuantity: stock, originalPrice: original, retailPrice: retail });
+        await api.createUtility({ utilityId: existing?.utility_id || null, name: form.name.trim(), stockQuantity: stock, originalPrice: original, retailPrice: retail, branchId: form.branchId });
         showToast("Utility Added", "Utility inventory added successfully.");
       }
       setModalOpen(false);
@@ -202,15 +209,42 @@ export default function UtilitiesInventory() {
 
       {filtered.length > pageSize && <div className="flex items-center justify-between text-xs"><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</button></div>}
 
-      {modalOpen && <Modal title={editing ? "Edit Utility" : "Add Utility"} onClose={() => setModalOpen(false)} footer={<><button type="button" onClick={() => setModalOpen(false)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="submit" form="utility-form" disabled={saving} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">{saving ? "Saving..." : "Save"}</button></>}>
-        <form id="utility-form" onSubmit={save} className="grid gap-3 sm:grid-cols-2">
-          <label className="sm:col-span-2 text-xs font-bold uppercase text-slate-500">Utility name
-            <input list="utility-name-options" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm normal-case" />
+      {modalOpen && <Modal title={editing ? "Edit Utility" : "Add Utility"} onClose={() => setModalOpen(false)} size="compact" compact footer={<><button type="button" onClick={() => setModalOpen(false)} className={modalSecondaryButtonClass}>Cancel</button><button type="submit" form="utility-form" disabled={saving} className={modalSuccessButtonClass}>{saving ? "Saving..." : "Save"}</button></>}>
+        <form id="utility-form" onSubmit={save} className="space-y-3">
+          <div>
+            <label htmlFor="utility-name" className={modalLabelClass}>Utility name</label>
+            <input id="utility-name" list="utility-name-options" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={modalFieldClass} />
             <datalist id="utility-name-options">{[...new Set(utilities.map((row) => row.name))].map((name) => <option key={name} value={name} />)}</datalist>
-          </label>
-          <label className="text-xs font-bold uppercase text-slate-500">Original Price<input type="number" min="0" step="0.01" value={form.originalPrice} onChange={(e) => setForm({ ...form, originalPrice: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm" /></label>
-          <label className="text-xs font-bold uppercase text-slate-500">Retail Price<input type="number" min="0" step="0.01" value={form.retailPrice} onChange={(e) => setForm({ ...form, retailPrice: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm" /></label>
-          <label className="sm:col-span-2 text-xs font-bold uppercase text-slate-500">Stock<input type="number" min="0" step="1" value={form.stockQuantity} onChange={(e) => setForm({ ...form, stockQuantity: e.target.value })} className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-sm" /></label>
+          </div>
+          <div>
+            <label htmlFor="utility-branch" className={modalLabelClass}>Branch</label>
+            <select
+              id="utility-branch"
+              value={form.branchId}
+              onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+              disabled={!isAdministrator}
+              className={!isAdministrator ? modalDisabledFieldClass : modalFieldClass}
+            >
+              <option value="">Select Branch</option>
+              {isAdministrator
+                ? branches.map((branch) => <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>)
+                : <option value={admin?.branchId || ""}>Current Branch</option>}
+            </select>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="utility-original-price" className={modalLabelClass}>Original Price</label>
+              <input id="utility-original-price" type="number" min="0" step="0.01" value={form.originalPrice} onChange={(e) => setForm({ ...form, originalPrice: e.target.value })} className={modalFieldClass} />
+            </div>
+            <div>
+              <label htmlFor="utility-retail-price" className={modalLabelClass}>Retail Price</label>
+              <input id="utility-retail-price" type="number" min="0" step="0.01" value={form.retailPrice} onChange={(e) => setForm({ ...form, retailPrice: e.target.value })} className={modalFieldClass} />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="utility-stock" className={modalLabelClass}>Stock</label>
+            <input id="utility-stock" type="number" min="0" step="1" value={form.stockQuantity} onChange={(e) => setForm({ ...form, stockQuantity: e.target.value })} className={modalFieldClass} />
+          </div>
         </form>
       </Modal>}
 

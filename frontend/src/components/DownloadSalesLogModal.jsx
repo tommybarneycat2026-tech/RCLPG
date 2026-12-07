@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import ModalOverlay from './ModalOverlay';
 
 const PERIODS = [
   { value: 'today', label: 'Today' },
@@ -13,7 +14,7 @@ const PERIODS = [
   { value: 'custom', label: 'Custom Date Range' },
 ];
 
-export default function DownloadSalesLogModal({ onClose }) {
+export default function DownloadSalesLogModal({ open = true, onClose, onSuccess }) {
   const { showToast } = useToast();
   const [period, setPeriod] = useState('today');
   const [monthValue, setMonthValue] = useState('');
@@ -22,6 +23,19 @@ export default function DownloadSalesLogModal({ onClose }) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape' && !loading) onClose?.();
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, loading, onClose]);
+
+  if (!open) return null;
 
   const handleDownload = async () => {
     try {
@@ -78,7 +92,8 @@ export default function DownloadSalesLogModal({ onClose }) {
       link.click();
       URL.revokeObjectURL(url);
       showToast('Log Ready', 'Sales log downloaded successfully.');
-      onClose();
+      onSuccess?.();
+      onClose?.();
     } catch (err) {
       showToast('Download Failed', err.message, 'error');
     } finally {
@@ -87,9 +102,18 @@ export default function DownloadSalesLogModal({ onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="download-log-title">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 space-y-4">
-        <h2 id="download-log-title" className="text-lg font-bold text-slate-900">
+    <ModalOverlay open={open} onClose={onClose} closeDisabled={loading} labelledBy="download-log-title" size="md">
+      <div className="relative p-6 space-y-4">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={loading}
+          className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 text-xl font-bold disabled:opacity-50"
+          aria-label="Close modal"
+        >
+          &times;
+        </button>
+        <h2 id="download-log-title" className="text-lg font-bold text-slate-900 pr-8">
           Download Sales Log
         </h2>
         <p className="text-xs text-slate-500">
@@ -128,80 +152,80 @@ export default function DownloadSalesLogModal({ onClose }) {
         )}
 
          {period === 'yearly' && (
-          <div>
-            <label htmlFor="log-year" className="block text-xs font-bold uppercase text-slate-500 mb-1">
-              Year
-            </label>
-            <input
-              id="log-year"
-              type="number"
-              min="2000"
-              max="2100"
-              value={yearValue}
-              onChange={(e) => setYearValue(e.target.value)}
-              className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
-            />
-          </div>
-        )}
-
-        {period === 'single' && (
-          <div>
-            <label htmlFor="log-single-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
-              Date
-            </label>
-            <input
-              id="log-single-date"
-              type="date"
-              value={singleDate}
-              onChange={(e) => setSingleDate(e.target.value)}
-              className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
-            />
-          </div>
-        )}
-
-        {period === 'custom' && (
-          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label htmlFor="log-start-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                Start Date
+              <label htmlFor="log-year" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                Year
               </label>
               <input
-                id="log-start-date"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                id="log-year"
+                type="number"
+                min="2000"
+                max="2100"
+                value={yearValue}
+                onChange={(e) => setYearValue(e.target.value)}
                 className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
               />
             </div>
+          )}
+
+          {period === 'single' && (
             <div>
-              <label htmlFor="log-end-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
-                End Date
+              <label htmlFor="log-single-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                Date
               </label>
               <input
-                id="log-end-date"
+                id="log-single-date"
                 type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                value={singleDate}
+                onChange={(e) => setSingleDate(e.target.value)}
                 className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
               />
             </div>
-          </div>
-        )}
+          )}
 
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold">
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleDownload}
-            className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60"
-          >
-            {loading ? 'Generating...' : 'Download Log'}
-          </button>
-        </div>
+          {period === 'custom' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="log-start-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  Start Date
+                </label>
+                <input
+                  id="log-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
+                />
+              </div>
+              <div>
+                <label htmlFor="log-end-date" className="block text-xs font-bold uppercase text-slate-500 mb-1">
+                  End Date
+                </label>
+                <input
+                  id="log-end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={onClose} disabled={loading} className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold disabled:opacity-50">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleDownload}
+              className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60"
+            >
+              {loading ? 'Generating...' : 'Download Log'}
+            </button>
+          </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

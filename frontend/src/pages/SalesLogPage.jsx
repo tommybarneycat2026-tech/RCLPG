@@ -18,6 +18,8 @@ import useDebounce from "../hooks/useDebounce";
 import UtilitySalesView from "../components/UtilitySalesView";
 import CustomerPurchaseInsights from "../components/CustomerPurchaseInsights";
 import LocationSelect from "../components/LocationSelect";
+import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from "../components/formStyles";
+import DetailGrid, { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
 
 function formatLastLpgPurchase(dateValue) {
   if (!dateValue) return "-";
@@ -43,6 +45,7 @@ export default function SalesLogPage() {
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [customerTypes, setCustomerTypes] = useState([]);
   const [dateFilter, setDateFilter] = useState("");
   const [customerNameInput, setCustomerNameInput] = useState("");
   const customerNameFilter = useDebounce(customerNameInput, 400);
@@ -70,6 +73,8 @@ export default function SalesLogPage() {
   const [expenseBranchFilter, setExpenseBranchFilter] = useState("all");
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState("all");
   const [expenseNames, setExpenseNames] = useState([]);
+  const [expenseSearchInput, setExpenseSearchInput] = useState("");
+  const expenseSearchFilter = useDebounce(expenseSearchInput, 300);
   const [expensePage, setExpensePage] = useState(1);
   const [expensePagination, setExpensePagination] = useState({ page: 1, totalPages: 1 });
   const [downloadExpenseLoading, setDownloadExpenseLoading] = useState(false);
@@ -88,6 +93,28 @@ export default function SalesLogPage() {
     name: "",
     location: "",
     phoneNumber: "",
+    provinceCode: "",
+    municipalityCode: "",
+    barangayCode: "",
+    customer_type_id: "",
+  });
+  const [customerTypeFilter, setCustomerTypeFilter] = useState("");
+  const [customerLocationFilter, setCustomerLocationFilter] = useState({
+    provinceCode: "",
+    municipalityCode: "",
+    barangayCode: "",
+  });
+  const [customerPurchaseFilter, setCustomerPurchaseFilter] = useState("all");
+  const [customerFilterProvinces, setCustomerFilterProvinces] = useState([]);
+  const [customerFilterMunicipalities, setCustomerFilterMunicipalities] = useState([]);
+  const [customerFilterBarangays, setCustomerFilterBarangays] = useState([]);
+  const [customerAddOpen, setCustomerAddOpen] = useState(false);
+  const [customerAddForm, setCustomerAddForm] = useState({
+    name: "",
+    location: "",
+    phoneNumber: "",
+    customer_type_id: "",
+    branchId: "",
     provinceCode: "",
     municipalityCode: "",
     barangayCode: "",
@@ -157,6 +184,8 @@ export default function SalesLogPage() {
               return Number(isPayment ? sale.balance_paid || 0 : sale.total_amount || 0);
             case "balance_paid":
               return Number(sale.balance_paid || 0);
+            case "customer_type":
+              return sale.customer_type_name || "";
             default:
               return sale[sortConfig.field] || "";
           }
@@ -223,7 +252,7 @@ export default function SalesLogPage() {
       const [salesRes, productsRes, customersRes] = await Promise.all([
         api.getSales(params),
         api.getProducts({ allInstances: "true" }),
-        api.getCustomers({ includeArchived: String(showArchivedCustomers) }),
+        api.getCustomers({ includeArchived: String(showArchivedCustomers), ...(selectedBranchId && selectedBranchId !== "all" ? { branchId: selectedBranchId } : {}) }),
       ]);
       setSales(salesRes.data);
   
@@ -234,7 +263,7 @@ export default function SalesLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [dateFilter, customerNameFilter, productFilter, showToast, showArchivedCustomers]);
+  }, [dateFilter, customerNameFilter, productFilter, showToast, showArchivedCustomers, customerTypeFilter, selectedBranchId]);
 
   const loadExpenses = useCallback(async () => {
     try {
@@ -426,6 +455,7 @@ export default function SalesLogPage() {
       title: "Sales Log Details",
       details: [
         { label: "Customer", value: sale.customer_name },
+        { label: "Customer Type", value: sale.customer_type_name || "-" },
         { label: "Product", value: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}` },
         { label: "Type", value: entrySummary.typeLabel },
         { label: "Traded", value: sale.lpg_tank_variant || "-" },
@@ -487,14 +517,43 @@ export default function SalesLogPage() {
 
   const filteredCustomers = useMemo(() => {
     const search = customerSearchFilter.trim().toLowerCase();
-    if (!search) return customers;
 
-    return customers.filter((customer) =>
-      [customer.name, customer.location, customer.phone_number]
+    const getDaysSincePurchase = (dateValue) => {
+      if (!dateValue) return null;
+      const purchaseDate = formatDateISO(dateValue);
+      const today = todayISO();
+      const purchaseParts = purchaseDate.split("-").map(Number);
+      const todayParts = today.split("-").map(Number);
+      if (purchaseParts.some(Number.isNaN) || todayParts.some(Number.isNaN)) return null;
+      const purchaseTime = Date.UTC(purchaseParts[0], purchaseParts[1] - 1, purchaseParts[2]);
+      const todayTime = Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]);
+      return Math.max(0, Math.floor((todayTime - purchaseTime) / 86400000));
+    };
+
+    return customers.filter((customer) => {
+      const matchesSearch = !search || [customer.name, customer.location, customer.phone_number]
         .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(search)),
-    );
-  }, [customers, customerSearchFilter]);
+        .some((value) => String(value).toLowerCase().includes(search));
+      const matchesType = !customerTypeFilter
+        || customer.customer_type_id === customerTypeFilter;
+
+      const matchesLocation = (!customerLocationFilter.provinceCode || customer.province_code === customerLocationFilter.provinceCode)
+        && (!customerLocationFilter.municipalityCode || customer.municipality_code === customerLocationFilter.municipalityCode)
+        && (!customerLocationFilter.barangayCode || customer.barangay_code === customerLocationFilter.barangayCode);
+
+      const daysSincePurchase = getDaysSincePurchase(customer.latest_lpg_purchase_date);
+      const matchesPurchase = customerPurchaseFilter === "all"
+        || (daysSincePurchase !== null && (
+          (customerPurchaseFilter === "19_below" && daysSincePurchase <= 19)
+          || (customerPurchaseFilter === "20_24" && daysSincePurchase >= 20 && daysSincePurchase <= 24)
+          || (customerPurchaseFilter === "25_28" && daysSincePurchase >= 25 && daysSincePurchase <= 28)
+          || (customerPurchaseFilter === "29_30" && daysSincePurchase >= 29 && daysSincePurchase <= 30)
+          || (customerPurchaseFilter === "25_30" && daysSincePurchase >= 25 && daysSincePurchase <= 30)
+        ));
+
+      return matchesSearch && matchesType && matchesLocation && matchesPurchase;
+    });
+  }, [customers, customerSearchFilter, customerTypeFilter, customerLocationFilter, customerPurchaseFilter]);
 
   const sortedCustomers = useMemo(() => {
     const field = customerSort.field;
@@ -540,7 +599,7 @@ export default function SalesLogPage() {
 
   useEffect(() => {
     setCustomerPage(1);
-  }, [customerSearchFilter, showArchivedCustomers]);
+  }, [customerSearchFilter, showArchivedCustomers, customerTypeFilter, customerLocationFilter, customerPurchaseFilter]);
 
   useEffect(() => {
     if (customerPage > customerTotalPages) {
@@ -570,6 +629,7 @@ export default function SalesLogPage() {
       provinceCode: customer.province_code || "",
       municipalityCode: customer.municipality_code || "",
       barangayCode: customer.barangay_code || "",
+      customer_type_id: customer.customer_type_id || "",
     });
   };
 
@@ -637,11 +697,142 @@ export default function SalesLogPage() {
     }
   }, [isAdministrator, selectedBranchId]);
 
+  useEffect(() => {
+    const loadCustomerTypes = async () => {
+      try {
+        const res = await api.getCustomerTypes();
+        setCustomerTypes(res.data || []);
+      } catch (err) {
+        showToast("Failed to load customer types", err.message, "error");
+      }
+    };
+
+    loadCustomerTypes();
+  }, [showToast]);
+
+  useEffect(() => {
+    const customerParams = {
+      includeArchived: String(showArchivedCustomers),
+      limit: "100",
+    };
+    if (customerTypeFilter) customerParams.customerTypeId = customerTypeFilter;
+    if (selectedBranchId && selectedBranchId !== "all") customerParams.branchId = selectedBranchId;
+
+    api.getCustomers(customerParams)
+      .then((res) => {
+        setCustomers(res.data || []);
+      })
+      .catch((err) => {
+        showToast("Failed to load customers", err.message, "error");
+      });
+  }, [showArchivedCustomers, customerTypeFilter, selectedBranchId, showToast]);
+
+  useEffect(() => {
+    let active = true;
+    api.getProvinces()
+      .then((data) => { if (active) setCustomerFilterProvinces(data || []); })
+      .catch(() => { if (active) setCustomerFilterProvinces([]); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!customerLocationFilter.provinceCode) {
+      setCustomerFilterMunicipalities([]);
+      setCustomerFilterBarangays([]);
+      return undefined;
+    }
+    api.getMunicipalities(customerLocationFilter.provinceCode)
+      .then((data) => { if (active) setCustomerFilterMunicipalities(data || []); })
+      .catch(() => { if (active) setCustomerFilterMunicipalities([]); });
+    setCustomerFilterBarangays([]);
+    return () => { active = false; };
+  }, [customerLocationFilter.provinceCode]);
+
+  useEffect(() => {
+    let active = true;
+    if (!customerLocationFilter.municipalityCode) {
+      setCustomerFilterBarangays([]);
+      return undefined;
+    }
+    api.getBarangays(customerLocationFilter.municipalityCode)
+      .then((data) => { if (active) setCustomerFilterBarangays(data || []); })
+      .catch(() => { if (active) setCustomerFilterBarangays([]); });
+    return () => { active = false; };
+  }, [customerLocationFilter.municipalityCode]);
+
+  const filteredExpenses = useMemo(() => {
+    const search = expenseSearchFilter.trim().toLowerCase();
+    if (!search) return expenses;
+
+    return expenses.filter((expense) =>
+      [expense.expenses, expense.branch_name]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(search)),
+    );
+  }, [expenses, expenseSearchFilter]);
+
+  const saveCustomerAdd = async () => {
+    if (!customerAddForm.name.trim()) {
+      showToast("Invalid Name", "Customer name is required.", "error");
+      return;
+    }
+    if (!customerAddForm.customer_type_id) {
+      showToast("Invalid Type", "Customer type is required.", "error");
+      return;
+    }
+
+    const hasAnyLocationCode = customerAddForm.provinceCode || customerAddForm.municipalityCode || customerAddForm.barangayCode;
+    if (hasAnyLocationCode && (!customerAddForm.provinceCode || !customerAddForm.municipalityCode || !customerAddForm.barangayCode)) {
+      showToast("Invalid Location", "Province, city / municipality, and barangay are all required.", "error");
+      return;
+    }
+
+    const branchId = isAdministrator
+      ? customerAddForm.branchId
+      : (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : "");
+    if (!branchId) {
+      showToast("Invalid Branch", "Select a branch before adding the customer.", "error");
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await api.createCustomer({
+        name: customerAddForm.name,
+        phoneNumber: customerAddForm.phoneNumber,
+        customer_type_id: customerAddForm.customer_type_id,
+        branchId,
+        provinceCode: customerAddForm.provinceCode,
+        municipalityCode: customerAddForm.municipalityCode,
+        barangayCode: customerAddForm.barangayCode,
+        location: customerAddForm.location,
+      });
+      showToast("Customer Added", "Customer created successfully.");
+      setCustomerAddOpen(false);
+      setCustomerAddForm({
+        name: "",
+        location: "",
+        phoneNumber: "",
+        customer_type_id: "",
+        branchId: "",
+        provinceCode: "",
+        municipalityCode: "",
+        barangayCode: "",
+      });
+      await loadData();
+    } catch (err) {
+      showToast("Add Failed", err.message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (loading && !sales.length) return <LoadingSpinner />;
 
   return (
     <div className="space-y-6">
-      <div className={activeView === "customers" ? "" : "bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-5"}>
+      <div className={activeView === "customers" ? "" : "bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-5"}>
         {activeView === "sales" && (
           <>
             <div className="border-b border-slate-100 pb-4 space-y-4">
@@ -664,7 +855,7 @@ export default function SalesLogPage() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
+                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <span className="mb-1 block">Customer</span>
                     <input
@@ -820,7 +1011,8 @@ export default function SalesLogPage() {
                             { key: "log_date", label: "Log Date", align: "text-left" },
                             { key: "product", label: "Product", align: "text-left" },
                             { key: "customer", label: "Customer", align: "text-left" },
-                            { key: "type", label: "Type", align: "text-left" },
+                            { key: "customer_type", label: "Type", align: "text-left" },
+                            { key: "type", label: "Entry Type", align: "text-left" },
                             { key: "traded", label: "Traded", align: "text-center" },
                             { key: "qty", label: "Qty", align: "text-center" },
                             { key: "unit_price", label: "Unit Price", align: "text-right" },
@@ -863,6 +1055,9 @@ export default function SalesLogPage() {
                               </td>
                               <td className="p-3 font-bold text-slate-800 ">
                                 {sale.customer_name}
+                              </td>
+                              <td className="p-3">
+                                {sale.customer_type_name || "-"}
                               </td>
                               <td className="p-3">
                                 {entrySummary.typeLabel}
@@ -933,7 +1128,7 @@ export default function SalesLogPage() {
                         {pagedSales.length === 0 && (
                           <tr>
                             <td
-                              colSpan={4}
+                              colSpan={isAdministrator ? 11 : 10}
                               className="py-8 text-center text-slate-400"
                             >
                               No transactions found.
@@ -946,22 +1141,23 @@ export default function SalesLogPage() {
                 )}
 
                 {sortedSales.length > pageSize && (
-                  <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                  <div className="flex items-center justify-between gap-2 px-2 py-3 sm:gap-3 sm:px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
                     <button
                       type="button"
                       onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                       disabled={page <= 1}
+                      className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                     >
                       Previous
                     </button>
-                    <div>
+                    <div className="whitespace-nowrap">
                       Page {page} of {totalPages}
                     </div>
                     <button
                       type="button"
                       onClick={() => setPage((prev) => Math.min(prev + 1, totalPages))}
                       disabled={page >= totalPages}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                     >
                       Next
                     </button>
@@ -983,11 +1179,28 @@ export default function SalesLogPage() {
                 <h2 className="text-base font-bold text-slate-900">Expenses List</h2>
                 <p className="text-xs text-slate-400">View and manage recorded expenses</p>
               </div>
+              {isAdministrator && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpenseEditTarget(null);
+                    setExpenseModalOpen(true);
+                  }}
+                  className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
+                >
+                  <div className="flex">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                      <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                  </svg> 
+                  Add Expense
+                  </div>
+                </button>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-end justify-end gap-3">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <span className="mb-1 block">Period</span>
+            <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end sm:justify-end">
+              <label className="text-[11px]  uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block font-bold">Period</span>
                 <select
                   value={expenseFilter}
                   onChange={(e) => setExpenseFilter(e.target.value)}
@@ -1003,8 +1216,8 @@ export default function SalesLogPage() {
               </label>
 
               {expenseFilter === "single" && (
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <span className="mb-1 block">Date</span>
+                <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block font-bold">Date</span>
                   <input
                     type="date"
                     value={expenseSingleDate}
@@ -1016,8 +1229,8 @@ export default function SalesLogPage() {
 
               {expenseFilter === "custom" && (
                 <>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <span className="mb-1 block">Start Date</span>
+                  <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block font-bold">Start Date</span>
                     <input
                       type="date"
                       value={expenseStartDate}
@@ -1025,8 +1238,8 @@ export default function SalesLogPage() {
                       className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                     />
                   </label>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <span className="mb-1 block">End Date</span>
+                  <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block font-bold">End Date</span>
                     <input
                       type="date"
                       value={expenseEndDate}
@@ -1037,8 +1250,8 @@ export default function SalesLogPage() {
                 </>
               )}
 
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <span className="mb-1 block">Branch</span>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block font-bold">Branch</span>
                 <select
                   value={expenseBranchFilter}
                   onChange={(e) => setExpenseBranchFilter(e.target.value)}
@@ -1051,8 +1264,8 @@ export default function SalesLogPage() {
                 </select>
               </label>
 
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <span className="mb-1 block">Expense</span>
+              <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block font-bold">Expense</span>
                 <select
                   value={expenseCategoryFilter}
                   onChange={(e) => setExpenseCategoryFilter(e.target.value)}
@@ -1065,45 +1278,43 @@ export default function SalesLogPage() {
                 </select>
               </label>
 
-              {isAdministrator && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExpenseEditTarget(null);
-                    setExpenseModalOpen(true);
-                  }}
-                  className="rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700"
-                >
-                  Add Expense
-                </button>
-              )}
+              <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                <span className="mb-1 block font-bold">Search Expense</span>
+                <input
+                  type="text"
+                  value={expenseSearchInput}
+                  onChange={(e) => setExpenseSearchInput(e.target.value)}
+                  placeholder="Search expense or branch"
+                  className="w-full min-w-44 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                />
+              </label>
             </div>
 
             {isMobile ? (
               <div className="space-y-2">
-                {expenses.map((expense) => (
+                <hr className="border-slate-200" />
+                {filteredExpenses.map((expense) => (
                   <button
                     key={expense.expenses_id}
                     type="button"
-                    onClick={() => setMobileDetail({
-                      title: "Expense Details",
-                      details: [
-                        { label: "Expense", value: expense.expenses || "-" },
-                        { label: "Amount", value: formatCurrency(expense.amount) },
-                        { label: "Date", value: expense.date ? formatDateLocale(expense.date) : "-" },
-                        { label: "Branch", value: expense.branch_name || "-" },
-                      ],
-                    })}
+                    onClick={() => setExpenseDetailTarget(expense)}
                     className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
                   >
-                    <p className="font-bold text-slate-800">{expense.expenses || "Expense"}</p>
-                    <p className="mt-1 text-sm font-semibold text-red-600">{formatCurrency(expense.amount)}</p>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      {expense.date ? formatDateLocale(expense.date) : "-"}
-                    </p>
+                    <div className="grid grid-cols-2 gap-1">
+                      <div>
+                      <p className="font-bold text-slate-800">{expense.expenses || "Expense"}</p>
+                      <p className="mt-1 text-sm font-semibold text-red-600">{formatCurrency(expense.amount)}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {expense.date ? formatDateLocale(expense.date) : "-"}
+                      </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="mt-1 text-md font-bold text-green-600">{expense.branch_name || "-"}</p>
+                      </div>
+                    </div>
                   </button>
                 ))}
-                {expenses.length === 0 && (
+                {filteredExpenses.length === 0 && (
                   <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
                     No expenses found.
                   </p>
@@ -1121,23 +1332,23 @@ export default function SalesLogPage() {
                     </tr>
                   </thead>
                   <tbody className="font-medium text-slate-600">
-                    {expenses.map((expense) => (
+                    {filteredExpenses.map((expense) => (
                       <tr
                         key={expense.expenses_id}
                         onClick={() => setExpenseDetailTarget(expense)}
                         className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80"
                       >
                         <td className="p-3 font-bold text-slate-800">{expense.expenses || "-"}</td>
-                        <td className="p-3">{expense.branch_name || "-"}</td>
+                        <td className="p-3 font-bold text-green-600">{expense.branch_name || "-"}</td>
                         <td className="p-3 text-right font-bold text-red-600">{formatCurrency(expense.amount)}</td>
                         <td className="p-3 text-right">
                           {expense.date ? formatDateLocale(expense.date) : "-"}
                         </td>
                       </tr>
                     ))}
-                    {expenses.length === 0 && (
+                    {filteredExpenses.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="py-8 text-center text-slate-400">
+                        <td colSpan={7} className="text-center py-8 text-slate-400">
                           No expenses found.
                         </td>
                       </tr>
@@ -1148,21 +1359,21 @@ export default function SalesLogPage() {
             )}
 
             {expensePagination.totalPages > 1 && (
-              <div className="flex items-center justify-between gap-3 rounded-xl border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+              <div className="flex items-center justify-between gap-2 rounded-xl border-t border-slate-200 bg-slate-50 px-2 py-3 text-xs text-slate-600 sm:gap-3 sm:px-4">
                 <button
                   type="button"
                   onClick={() => setExpensePage((prev) => Math.max(prev - 1, 1))}
                   disabled={expensePage <= 1}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 disabled:opacity-50"
+                  className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
                 >
                   Previous
                 </button>
-                <div>Page {expensePagination.page} of {expensePagination.totalPages}</div>
+                <div className="whitespace-nowrap">Page {expensePagination.page} of {expensePagination.totalPages}</div>
                 <button
                   type="button"
                   onClick={() => setExpensePage((prev) => Math.min(prev + 1, expensePagination.totalPages))}
                   disabled={expensePage >= expensePagination.totalPages}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 disabled:opacity-50"
+                  className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
                 >
                   Next
                 </button>
@@ -1178,67 +1389,697 @@ export default function SalesLogPage() {
               branchFilter={selectedBranchId || "all"}
             />
 
-            <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4 ">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between border-b border-slate-100 pb-2">
+            <section className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm space-y-4 ">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">Customer List</h2>
                   <p className="text-xs text-slate-400">
                     {customers.length} {customers.length === 1 ? "customer" : "customers"} total
                   </p>
                 </div>
-                <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
-                  <span className="mb-1 block">Search Customer</span>
-                  <input
-                    type="text"
-                    value={customerSearchInput}
-                    onChange={(e) => setCustomerSearchInput(e.target.value)}
-                    placeholder="Search by name, location, or phone"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
-                  />
-                </label>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedCustomers(false)}
-                  className={`text-xs font-bold px-4 py-2.5 rounded-lg ${!showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
-                >
-                  Active
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowArchivedCustomers(true)}
-                  className={`text-xs font-bold px-4 py-2.5 rounded-lg ${showArchivedCustomers ? "bg-red-50 text-red-600" : "bg-slate-100 text-slate-600"}`}
-                >
-                  Archived
-                </button>
+                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
+                  {isAdministrator && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomerAddOpen(true)}
+                      className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
+                    >
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                        <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                      </svg>
+                      Add Customer
+                    </button>
+                  )}
+                </div>
               </div>
 
               {isMobile ? (
-                <div className="space-y-2">
-                  {pagedCustomers.map((customer) => (
+                <>
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="mb-1 block">Province</span>
+                      <select
+                        value={customerLocationFilter.provinceCode}
+                        onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
+                        className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      >
+                        <option value="">Select Province</option>
+                        {customerFilterProvinces.map((province) => (
+                          <option key={province.code} value={province.code}>{province.name}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="mb-1 block">City / Municipality</span>
+                      <select
+                        value={customerLocationFilter.municipalityCode}
+                        disabled={!customerLocationFilter.provinceCode}
+                        onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))}
+                        className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        <option value="">Select City / Municipality</option>
+                        {customerFilterMunicipalities.map((municipality) => (
+                          <option key={municipality.code} value={municipality.code}>{municipality.name}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="mb-1 block">Barangay</span>
+                      <select
+                        value={customerLocationFilter.barangayCode}
+                        disabled={!customerLocationFilter.municipalityCode}
+                        onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))}
+                        className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        <option value="">Select Barangay</option>
+                        {customerFilterBarangays.map((barangay) => (
+                          <option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="mb-1 block">Type</span>
+                      <select
+                        value={customerTypeFilter}
+                        onChange={(e) => setCustomerTypeFilter(e.target.value)}
+                        className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      >
+                        <option value="">All Types</option>
+                        {customerTypes.map((type) => (
+                          <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <span className="mb-1 block">Last LPG Purchase</span>
+                      <select
+                        value={customerPurchaseFilter}
+                        onChange={(e) => setCustomerPurchaseFilter(e.target.value)}
+                        className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      >
+                        <option value="all">All</option>
+                        <option value="19_below">19 days below</option>
+                        <option value="20_24">20-24 days</option>
+                        <option value="25_28">25-28 days</option>
+                        <option value="29_30">29-30 days</option>
+                        <option value="25_30">25-30 days</option>
+                      </select>
+                    </label>
+                  </div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1">
                     <button
-                      key={customer.customer_id || customer.name}
                       type="button"
-                      onClick={() => openCustomerDetails(customer)}
-                      className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                      onClick={() => setShowArchivedCustomers(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
                     >
-                      <p className="font-bold text-slate-800">{customer.name || "-"}</p>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        {customer.location || "-"}
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        {customer.phone_number || "-"}
-                      </p>
+                      Active
                     </button>
-                  ))}
-                  {pagedCustomers.length === 0 && (
-                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
-                      No customers found.
-                    </p>
-                  )}
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Archived
+                    </button>
+                  </div>
+                  <div className="w-full gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                    <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                      <span className="mb-1 block">Search Customer</span>
+                      <input
+                        type="text"
+                        value={customerSearchInput}
+                        onChange={(e) => setCustomerSearchInput(e.target.value)}
+                        placeholder="Search by name, location, or phone"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      />
+                    </label>
+                    {(customerLocationFilter.provinceCode
+                      || customerLocationFilter.municipalityCode
+                      || customerLocationFilter.barangayCode
+                      || customerTypeFilter
+                      || customerPurchaseFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                          setCustomerTypeFilter("");
+                          setCustomerPurchaseFilter("all");
+                          setCustomerPage(1);
+                        }}
+                        className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
                 </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Province</span>
+                    <select
+                      value={customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">Select Province</option>
+                      {customerFilterProvinces.map((province) => (
+                        <option key={province.code} value={province.code}>{province.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">City / Municipality</span>
+                    <select
+                      value={customerLocationFilter.municipalityCode}
+                      disabled={!customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select City / Municipality</option>
+                      {customerFilterMunicipalities.map((municipality) => (
+                        <option key={municipality.code} value={municipality.code}>{municipality.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Barangay</span>
+                    <select
+                      value={customerLocationFilter.barangayCode}
+                      disabled={!customerLocationFilter.municipalityCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select Barangay</option>
+                      {customerFilterBarangays.map((barangay) => (
+                        <option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Type</span>
+                    <select
+                      value={customerTypeFilter}
+                      onChange={(e) => setCustomerTypeFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">All Types</option>
+                      {customerTypes.map((type) => (
+                        <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Last LPG Purchase</span>
+                    <select
+                      value={customerPurchaseFilter}
+                      onChange={(e) => setCustomerPurchaseFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="all">All</option>
+                      <option value="19_below">19 days below</option>
+                      <option value="20_24">20-24 days</option>
+                      <option value="25_28">25-28 days</option>
+                      <option value="29_30">29-30 days</option>
+                      <option value="25_30">25-30 days</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Archived
+                    </button>
+                  </div>
+                  <div className="w-full flex flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                    
+                    <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                      <span className="mb-1 block">Search Customer</span>
+                      <input
+                        type="text"
+                        value={customerSearchInput}
+                        onChange={(e) => setCustomerSearchInput(e.target.value)}
+                        placeholder="Search by name, location, or phone"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      />
+                    </label>
+                    {(customerLocationFilter.provinceCode
+                      || customerLocationFilter.municipalityCode
+                      || customerLocationFilter.barangayCode
+                      || customerTypeFilter
+                      || customerPurchaseFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                          setCustomerTypeFilter("");
+                          setCustomerPurchaseFilter("all");
+                          setCustomerPage(1);
+                        }}
+                        className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Province</span>
+                    <select
+                      value={customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">Select Province</option>
+                      {customerFilterProvinces.map((province) => (
+                        <option key={province.code} value={province.code}>{province.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">City / Municipality</span>
+                    <select
+                      value={customerLocationFilter.municipalityCode}
+                      disabled={!customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select City / Municipality</option>
+                      {customerFilterMunicipalities.map((municipality) => (
+                        <option key={municipality.code} value={municipality.code}>{municipality.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Barangay</span>
+                    <select
+                      value={customerLocationFilter.barangayCode}
+                      disabled={!customerLocationFilter.municipalityCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select Barangay</option>
+                      {customerFilterBarangays.map((barangay) => (
+                        <option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Type</span>
+                    <select
+                      value={customerTypeFilter}
+                      onChange={(e) => setCustomerTypeFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">All Types</option>
+                      {customerTypes.map((type) => (
+                        <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Last LPG Purchase</span>
+                    <select
+                      value={customerPurchaseFilter}
+                      onChange={(e) => setCustomerPurchaseFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="all">All</option>
+                      <option value="19_below">19 days below</option>
+                      <option value="20_24">20-24 days</option>
+                      <option value="25_28">25-28 days</option>
+                      <option value="29_30">29-30 days</option>
+                      <option value="25_30">25-30 days</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Archived
+                    </button>
+                  </div>
+                  <div className="w-full flex flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                    
+                    <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                      <span className="mb-1 block">Search Customer</span>
+                      <input
+                        type="text"
+                        value={customerSearchInput}
+                        onChange={(e) => setCustomerSearchInput(e.target.value)}
+                        placeholder="Search by name, location, or phone"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      />
+                    </label>
+                    {(customerLocationFilter.provinceCode
+                      || customerLocationFilter.municipalityCode
+                      || customerLocationFilter.barangayCode
+                      || customerTypeFilter
+                      || customerPurchaseFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                          setCustomerTypeFilter("");
+                          setCustomerPurchaseFilter("all");
+                          setCustomerPage(1);
+                        }}
+                        className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Province</span>
+                    <select
+                      value={customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">Select Province</option>
+                      {customerFilterProvinces.map((province) => (
+                        <option key={province.code} value={province.code}>{province.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">City / Municipality</span>
+                    <select
+                      value={customerLocationFilter.municipalityCode}
+                      disabled={!customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select City / Municipality</option>
+                      {customerFilterMunicipalities.map((municipality) => (
+                        <option key={municipality.code} value={municipality.code}>{municipality.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Barangay</span>
+                    <select
+                      value={customerLocationFilter.barangayCode}
+                      disabled={!customerLocationFilter.municipalityCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select Barangay</option>
+                      {customerFilterBarangays.map((barangay) => (
+                        <option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Type</span>
+                    <select
+                      value={customerTypeFilter}
+                      onChange={(e) => setCustomerTypeFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">All Types</option>
+                      {customerTypes.map((type) => (
+                        <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Last LPG Purchase</span>
+                    <select
+                      value={customerPurchaseFilter}
+                      onChange={(e) => setCustomerPurchaseFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="all">All</option>
+                      <option value="19_below">19 days below</option>
+                      <option value="20_24">20-24 days</option>
+                      <option value="25_28">25-28 days</option>
+                      <option value="29_30">29-30 days</option>
+                      <option value="25_30">25-30 days</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Archived
+                    </button>
+                  </div>
+                  <div className="w-full flex flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                    
+                    <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                      <span className="mb-1 block">Search Customer</span>
+                      <input
+                        type="text"
+                        value={customerSearchInput}
+                        onChange={(e) => setCustomerSearchInput(e.target.value)}
+                        placeholder="Search by name, location, or phone"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      />
+                    </label>
+                    {(customerLocationFilter.provinceCode
+                      || customerLocationFilter.municipalityCode
+                      || customerLocationFilter.barangayCode
+                      || customerTypeFilter
+                      || customerPurchaseFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                          setCustomerTypeFilter("");
+                          setCustomerPurchaseFilter("all");
+                          setCustomerPage(1);
+                        }}
+                        className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Province</span>
+                    <select
+                      value={customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">Select Province</option>
+                      {customerFilterProvinces.map((province) => (
+                        <option key={province.code} value={province.code}>{province.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">City / Municipality</span>
+                    <select
+                      value={customerLocationFilter.municipalityCode}
+                      disabled={!customerLocationFilter.provinceCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select City / Municipality</option>
+                      {customerFilterMunicipalities.map((municipality) => (
+                        <option key={municipality.code} value={municipality.code}>{municipality.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Barangay</span>
+                    <select
+                      value={customerLocationFilter.barangayCode}
+                      disabled={!customerLocationFilter.municipalityCode}
+                      onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Select Barangay</option>
+                      {customerFilterBarangays.map((barangay) => (
+                        <option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Type</span>
+                    <select
+                      value={customerTypeFilter}
+                      onChange={(e) => setCustomerTypeFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="">All Types</option>
+                      {customerTypes.map((type) => (
+                        <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="mb-1 block">Last LPG Purchase</span>
+                    <select
+                      value={customerPurchaseFilter}
+                      onChange={(e) => setCustomerPurchaseFilter(e.target.value)}
+                      className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    >
+                      <option value="all">All</option>
+                      <option value="19_below">19 days below</option>
+                      <option value="20_24">20-24 days</option>
+                      <option value="25_28">25-28 days</option>
+                      <option value="29_30">29-30 days</option>
+                      <option value="25_30">25-30 days</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(false)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Active
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowArchivedCustomers(true)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    >
+                      Archived
+                    </button>
+                  </div>
+                  <div className="w-full flex flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end">
+                    
+                    <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
+                      <span className="mb-1 block">Search Customer</span>
+                      <input
+                        type="text"
+                        value={customerSearchInput}
+                        onChange={(e) => setCustomerSearchInput(e.target.value)}
+                        placeholder="Search by name, location, or phone"
+                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      />
+                    </label>
+                    {(customerLocationFilter.provinceCode
+                      || customerLocationFilter.municipalityCode
+                      || customerLocationFilter.barangayCode
+                      || customerTypeFilter
+                      || customerPurchaseFilter !== "all") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                          setCustomerTypeFilter("");
+                          setCustomerPurchaseFilter("all");
+                          setCustomerPage(1);
+                        }}
+                        className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                </div>
+                </>
+              )}
+
+              {isMobile ? (
+                <>
+                  {isMobile && (
+                    <hr className="col-span-full border-slate-200" />
+                  )}
+                  <div className="space-y-2">
+                    {pagedCustomers.map((customer) => (
+                      <button
+                        key={customer.customer_id || customer.name}
+                        type="button"
+                        onClick={() => openCustomerDetails(customer)}
+                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                      >
+                        <p className="font-bold text-slate-800">{customer.name || "-"}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">Type: {customer.customer_type_name || "-"}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">Location: {customer.location || "-"}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">Branch: {customer.branch_name || "-"}</p>
+                      </button>
+                    ))}
+                    {pagedCustomers.length === 0 && (
+                      <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                        No customers found.
+                      </p>
+                    )}
+                  </div>
+                </>
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
                   <table className="w-full min-w-[480px] text-left text-xs whitespace-nowrap">
@@ -1246,9 +2087,10 @@ export default function SalesLogPage() {
                       <tr>
                         {[
                           { key: "name", label: "Name" },
+                          { key: "customer_type_name", label: "Type" },
                           { key: "location", label: "Location" },
-                          { key: "phone_number", label: "Phone Number", align: "text-right" },
-                          { key: "total_lpg_bought", label: "LPGs", align: "text-right" },
+                          { key: "branch_name", label: "Branch", align: "text-left" },
+                          { key: "total_lpg_bought", label: "LPG Count", align: "text-right" },
                           { key: "latest_lpg_purchase_date", label: "Last LPG Purchase", align: "text-right" },
                           { key: "created_at", label: "Date Added", align: "text-right" },
                         ].map((column) => (
@@ -1260,9 +2102,7 @@ export default function SalesLogPage() {
                             <div className={`flex items-center gap-1 ${column.align === "text-right" ? "justify-end" : "justify-start"}`}>
                               {column.label}
                               {customerSort.field === column.key && (
-                                <span className="text-xs">
-                                  {customerSort.direction === "asc" ? "▲" : "▼"}
-                                </span>
+                                <span className="text-xs">{customerSort.direction === "asc" ? "▲" : "▼"}</span>
                               )}
                             </div>
                           </th>
@@ -1276,27 +2116,18 @@ export default function SalesLogPage() {
                           onClick={() => openCustomerDetails(customer)}
                           className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors cursor-pointer"
                         >
-                          <td className="p-3 font-bold text-slate-800">
-                            {customer.name || "-"}
-                          </td>
+                          <td className="p-3 font-bold text-slate-800">{customer.name || "-"}</td>
+                          <td className="p-3">{customer.customer_type_name || "-"}</td>
                           <td className="p-3">{customer.location || "-"}</td>
-                          <td className="p-3 text-right">{customer.phone_number || "-"}</td>
-                          <td className="p-3 text-right font-bold">
-                            {Number(customer.total_lpg_bought || 0)}
-                          </td>
-                          <td className="p-3 text-right">
-                            {formatLastLpgPurchase(customer.latest_lpg_purchase_date)}
-                          </td>
-                          <td className="p-3 text-right">
-                            {customer.created_at ? formatDateLocale(customer.created_at) : "-"}
-                          </td>
+                          <td className="p-3">{customer.branch_name || "-"}</td>
+                          <td className="p-3 text-right font-bold">{Number(customer.total_lpg_bought || 0)}</td>
+                          <td className="p-3 text-right">{formatLastLpgPurchase(customer.latest_lpg_purchase_date)}</td>
+                          <td className="p-3 text-right">{customer.created_at ? formatDateLocale(customer.created_at) : "-"}</td>
                         </tr>
                       ))}
                       {pagedCustomers.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="text-center py-8 text-slate-400">
-                            No customers found.
-                          </td>
+                          <td colSpan={7} className="text-center py-8 text-slate-400">No customers found.</td>
                         </tr>
                       )}
                     </tbody>
@@ -1305,23 +2136,23 @@ export default function SalesLogPage() {
               )}
 
               {sortedCustomers.length > pageSize && (
-                <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                <div className="flex items-center justify-between gap-2 px-2 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 sm:gap-3 sm:px-4">
                   <button
                     type="button"
                     onClick={() => setCustomerPage((prev) => Math.max(prev - 1, 1))}
                     disabled={customerPage <= 1}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                   >
                     Previous
                   </button>
-                  <div>
+                  <div className="whitespace-nowrap">
                     Page {customerPage} of {customerTotalPages}
                   </div>
                   <button
                     type="button"
                     onClick={() => setCustomerPage((prev) => Math.min(prev + 1, customerTotalPages))}
                     disabled={customerPage >= customerTotalPages}
-                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                   >
                     Next
                   </button>
@@ -1330,267 +2161,591 @@ export default function SalesLogPage() {
             </section>
           </>
         )}
+      </div>
 
-        {mobileDetail && (
-          <ResponsiveDetailModal
-            title={mobileDetail.title}
-            onClose={() => setMobileDetail(null)}
-            details={mobileDetail.details}
-            footer={mobileDetail.footer}
-          />
-        )}
-
-        {isAdministrator && (
-        <Modal
-            open={!!deleteTarget}
-            title="Delete Sale"
-            onClose={() => setDeleteTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={confirmDelete}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  Confirm Delete
-                </button>
-              </>
-            }
-          >
-            <p className="text-sm text-slate-600">
-              Permanently delete this sale for{" "}
-              <strong>{deleteTarget?.customer_name}</strong>? Stock will be
-              restored and all payment records will be removed.
-            </p>
-          </Modal>
-        )}
-
-        {isAdministrator && (
-        <Modal
-            open={!!paymentEditTarget}
-            title="Override Payment"
-            onClose={() => setPaymentEditTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPaymentEditTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handlePaymentOverride}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  {saving ? "Saving..." : "Save Payment"}
-                </button>
-              </>
-            }
-          >
-            <div className="space-y-3">
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                Payment Amount
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={paymentAmount}
-                onChange={(e) => setPaymentAmount(e.target.value)}
-                className="w-full text-sm p-3 border border-slate-200 rounded-xl"
-              />
-            </div>
-          </Modal>
-        )}
-
-{isAdministrator && (
-        <Modal
-            open={!!expenseDeleteTarget}
-            title="Delete Expense"
-            onClose={() => setExpenseDeleteTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setExpenseDeleteTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={confirmExpenseDelete}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  Confirm Delete
-                </button>
-              </>
-            }
-          >
-            <p className="text-sm text-slate-600">
-              Delete <strong>{expenseDeleteTarget?.expenses}</strong> expense of{" "}
-              <strong>{formatCurrency(expenseDeleteTarget?.amount)}</strong>?
-            </p>
-          </Modal>
-        )}
-
-        {isAdministrator && paymentDeleteTarget && (
-        <Modal
-            open={true}
-            title="Delete Payment"
-            onClose={() => setPaymentDeleteTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPaymentDeleteTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={confirmPaymentDelete}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  Confirm Delete
-                </button>
-              </>
-            }
-          >
-            <p className="text-sm text-slate-600">
-              Delete this payment record for <strong>{paymentDeleteTarget?.customer_name}</strong>? The sale itself will remain unchanged and remaining credit will be recalculated.
-            </p>
-          </Modal>
-        )}
-
-        {customerDetailTarget && (
-          <Modal
-            open={true}
-            title="Customer Details"
-            onClose={() => setCustomerDetailTarget(null)}
-            footer={isAdministrator ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setCustomerDetailTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openCustomerEditor(customerDetailTarget)}
-                  className="px-4 py-2 rounded-xl bg-slate-800 text-white text-sm font-bold"
-                >
-                  Edit Customer
-                </button>
-              </>
-            ) : null}
-          >
-            <dl className="space-y-3 text-sm">
-              <div><dt className="text-xs font-bold uppercase text-slate-400">Name</dt><dd className="font-semibold">{customerDetailTarget.name || "-"}</dd></div>
-              <div><dt className="text-xs font-bold uppercase text-slate-400">Location</dt><dd>{customerDetailTarget.location || "-"}</dd></div>
-              <div><dt className="text-xs font-bold uppercase text-slate-400">Phone Number</dt><dd>{customerDetailTarget.phone_number || "-"}</dd></div>
-            </dl>
-          </Modal>
-        )}
-
-        {customerEditTarget && (
-          <Modal
-            open={true}
-            title="Edit Customer"
-            onClose={() => setCustomerEditTarget(null)}
-            footer={
-              <>
-                <button
-                  type="button"
-                  onClick={() => setCustomerEditTarget(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={saveCustomerEdit}
-                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
-                >
-                  {saving ? "Saving..." : "Save Customer"}
-                </button>
-              </>
-            }
-          >
-            <div className="space-y-4">
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                <span className="mb-1 block">Customer Name</span>
-                <input
-                  value={customerEditForm.name}
-                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
-                />
-              </label>
-
-              {!customerEditTarget.province_code && customerEditForm.location && (
-                <p className="text-sm text-slate-600"><strong>Current location:</strong> {customerEditForm.location}</p>
-              )}
-
-              <LocationSelect
-                value={{
-                  provinceCode: customerEditForm.provinceCode,
-                  municipalityCode: customerEditForm.municipalityCode,
-                  barangayCode: customerEditForm.barangayCode,
-                }}
-                onChange={(next) => setCustomerEditForm((prev) => ({
-                  ...prev,
-                  provinceCode: next.provinceCode || "",
-                  municipalityCode: next.municipalityCode || "",
-                }))}
-              />
-
-              <label className="block text-xs font-bold uppercase text-slate-500">
-                <span className="mb-1 block">Phone Number</span>
-                <input
-                  value={customerEditForm.phoneNumber}
-                  onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
-                />
-              </label>
-            </div>
-          </Modal>
-        )}
-
+      {activeView === "sales" && (
         <RecordSaleModal
           open={saleModalOpen}
           onClose={() => setSaleModalOpen(false)}
-          onSuccess={loadData}
-        />
-        <RecordExpenseModal
-          open={expenseModalOpen}
-          onClose={closeExpenseModal}
-          editingExpense={expenseEditTarget}
           onSuccess={() => {
+            setSaleModalOpen(false);
             loadData();
-            loadExpenses();
           }}
         />
-        {downloadModalOpen && (
-          <DownloadSalesLogModal onClose={() => setDownloadModalOpen(false)} />
-        )}
-      </div>
+      )}
+
+      {activeView === "expenses" && (
+        <>
+          <RecordExpenseModal
+            open={expenseModalOpen}
+            onClose={closeExpenseModal}
+            onSuccess={() => {
+              closeExpenseModal();
+              loadExpenses();
+            }}
+            initialValues={expenseEditTarget ? {
+              ...expenseEditTarget,
+              date: expenseEditTarget.date ? formatDateISO(expenseEditTarget.date) : "",
+            } : null}
+          />
+
+          <DownloadSalesLogModal
+            open={downloadModalOpen}
+            onClose={() => setDownloadModalOpen(false)}
+            onSuccess={() => setDownloadModalOpen(false)}
+          />
+        </>
+      )}
+
+      {mobileDetail && (
+        <ResponsiveDetailModal
+          title={mobileDetail.title}
+          details={mobileDetail.details}
+          footer={mobileDetail.footer}
+          layout={mobileDetail.layout}
+          highlightLabel={mobileDetail.highlightLabel}
+          onClose={() => setMobileDetail(null)}
+        />
+      )}
+
+      {expenseDetailTarget && (
+        <Modal
+          open={true}
+          title="Expense Details"
+          onClose={() => setExpenseDetailTarget(null)}
+          size="lg"
+          compact
+        >
+          <DetailGrid
+            details={[
+              { label: "Expense", value: expenseDetailTarget.expenses || "-" },
+              { label: "Branch", value: expenseDetailTarget.branch_name || "-" },
+              { label: "Amount", value: formatCurrency(expenseDetailTarget.amount), highlight: true },
+              { label: "Date", value: expenseDetailTarget.date ? formatDateLocale(expenseDetailTarget.date) : "-" },
+            ]}
+          />
+
+          {isAdministrator && (
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setExpenseDeleteTarget(expenseDetailTarget);
+                  setExpenseDetailTarget(null);
+                }}
+                className={detailDeleteButtonClass}
+              >
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => openExpenseEditor(expenseDetailTarget)}
+                className={detailEditButtonClass}
+              >
+                Edit
+              </button>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {customerDetailTarget && (
+        <Modal
+          open={true}
+          title="Customer Details"
+          onClose={() => setCustomerDetailTarget(null)}
+          size="lg"
+          compact
+        >
+          {isMobile ? (
+            <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Name</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.name || "-"}</p>
+              </div>
+              <div className="grid grid-cols-2">
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Type</p>
+                  <p className="text-sm text-slate-700">{customerDetailTarget.customer_type_name || "-"}</p>
+                </div>
+                {customerDetailTarget.branch_name && (
+                  <div>
+                    <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Branch</p>
+                    <p className="text-sm text-green-600 font-bold">{customerDetailTarget.branch_name}</p>
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-2">
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Phone</p>
+                  <p className="text-sm text-slate-700">{customerDetailTarget.phone_number || "-"}</p>
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">LPGs Bought</p>
+                  <p className="text-sm text-slate-700">{Number(customerDetailTarget.total_lpg_bought || 0)}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2">
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Date Added</p>
+                  <p className="text-sm text-slate-700">
+                    {customerDetailTarget.created_at ? formatDateLocale(customerDetailTarget.created_at) : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Last LPG Purchase</p>
+                  <p className="text-sm text-slate-700">
+                    {customerDetailTarget.latest_lpg_purchase_date
+                      ? formatLastLpgPurchase(customerDetailTarget.latest_lpg_purchase_date)
+                      : "-"}
+                  </p>
+                </div>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Location</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.location || "-"}</p>
+              </div>
+            </div>    
+          ) : (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Name</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.name || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Type</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.customer_type_name || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Location</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.location || "-"}</p>
+                        </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Phone</p>
+                <p className="text-sm text-slate-700">{customerDetailTarget.phone_number || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">LPGs Bought</p>
+                <p className="text-sm text-slate-700">{Number(customerDetailTarget.total_lpg_bought || 0)}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Last LPG Purchase</p>
+                <p className="text-sm text-slate-700">
+                  {customerDetailTarget.latest_lpg_purchase_date
+                    ? formatLastLpgPurchase(customerDetailTarget.latest_lpg_purchase_date)
+                    : "-"}
+                </p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Date Added</p>
+                <p className="text-sm text-slate-700">
+                  {customerDetailTarget.created_at ? formatDateLocale(customerDetailTarget.created_at) : "-"}
+                </p>
+              </div>
+              {customerDetailTarget.branch_name && (
+                <div>
+                  <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Branch</p>
+                  <p className="text-sm text-green-600 font-bold">{customerDetailTarget.branch_name}</p>
+                </div>
+              )}
+            </div>  
+          )}
+
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCustomerArchiveTarget(customerDetailTarget);
+                setCustomerDetailTarget(null);
+              }}
+              className="flex items-center gap-2 rounded-xl bg-yellow-500 px-4 py-2 text-sm font-semibold text-white hover:bg-yellow-600"
+            >
+              Archive
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomerDetailTarget(null);
+                setCustomerEditTarget(customerDetailTarget);
+                setCustomerEditForm({
+                  name: customerDetailTarget.name || "",
+                  location: customerDetailTarget.location || "",
+                  phoneNumber: customerDetailTarget.phone_number || "",
+                  provinceCode: customerDetailTarget.province_code || "",
+                  municipalityCode: customerDetailTarget.municipality_code || "",
+                  barangayCode: customerDetailTarget.barangay_code || "",
+                  customer_type_id: customerDetailTarget.customer_type_id || "",
+                });
+              }}
+              className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700"
+            >
+              Edit
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      <Modal
+        open={customerAddOpen}
+        title="Add Customer"
+        onClose={() => setCustomerAddOpen(false)}
+        size="lg"
+        compact
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveCustomerAdd();
+          }}
+        >
+          <div>
+            <label htmlFor="customer-add-name" className={modalLabelClass}>
+              Name
+            </label>
+            <input
+              id="customer-add-name"
+              type="text"
+              value={customerAddForm.name}
+              onChange={(e) => setCustomerAddForm((prev) => ({ ...prev, name: e.target.value }))}
+              className={modalFieldClass}
+              required
+            />
+          </div>
+
+          <div>
+            <label htmlFor="customer-add-type" className={modalLabelClass}>
+              Customer Type
+            </label>
+            <select
+              id="customer-add-type"
+              value={customerAddForm.customer_type_id}
+              onChange={(e) => setCustomerAddForm((prev) => ({ ...prev, customer_type_id: e.target.value }))}
+              className={modalFieldClass}
+              required
+            >
+              <option value="">Select Customer Type</option>
+              {customerTypes.map((type) => (
+                <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {isAdministrator && (
+            <div>
+              <label htmlFor="customer-add-branch" className={modalLabelClass}>
+                Branch
+              </label>
+              <select
+                id="customer-add-branch"
+                value={customerAddForm.branchId}
+                onChange={(e) => setCustomerAddForm((prev) => ({ ...prev, branchId: e.target.value }))}
+                className={modalFieldClass}
+                required
+              >
+                <option value="">Select Branch</option>
+                {branches.map((branch) => (
+                  <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="customer-add-phone" className={modalLabelClass}>
+              Phone Number
+            </label>
+            <input
+              id="customer-add-phone"
+              type="text"
+              value={customerAddForm.phoneNumber}
+              onChange={(e) => setCustomerAddForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+
+          <LocationSelect
+            compact
+            value={customerAddForm}
+            onChange={(location) => setCustomerAddForm((prev) => ({ ...prev, ...location }))}
+            required={false}
+          />
+
+          <div className="flex justify-end gap-2 pt-3">
+            <button
+              type="button"
+              onClick={() => setCustomerAddOpen(false)}
+              className={modalSecondaryButtonClass}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className={modalSuccessButtonClass}
+            >
+              {saving ? "Saving..." : "Add Customer"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(customerEditTarget)}
+        title="Edit Customer"
+        onClose={() => setCustomerEditTarget(null)}
+        size="compact"
+        compact
+      >
+        <form className="space-y-3">
+          <div>
+            <label htmlFor="customer-edit-name" className={modalLabelClass}>
+              Name
+            </label>
+            <input
+              id="customer-edit-name"
+              type="text"
+              value={customerEditForm.name}
+              onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, name: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="customer-edit-type" className={modalLabelClass}>
+              Customer Type
+            </label>
+            <select
+              id="customer-edit-type"
+              value={customerEditForm.customer_type_id}
+              onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, customer_type_id: e.target.value }))}
+              className={modalFieldClass}
+            >
+              <option value="">Select Customer Type</option>
+              {customerTypes.map((type) => (
+                <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="customer-edit-phone" className={modalLabelClass}>
+              Phone Number
+            </label>
+            <input
+              id="customer-edit-phone"
+              type="text"
+              value={customerEditForm.phoneNumber}
+              onChange={(e) => setCustomerEditForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+
+          <LocationSelect
+            compact
+            value={customerEditForm}
+            onChange={(location) => setCustomerEditForm((prev) => ({ ...prev, ...location }))}
+            required={false}
+          />
+        </form>
+
+        <div className="flex justify-end gap-2 pt-3">
+          <button
+            type="button"
+            onClick={() => setCustomerEditTarget(null)}
+            className={modalSecondaryButtonClass}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={saveCustomerEdit}
+            disabled={saving}
+            className={modalSuccessButtonClass}
+          >
+            {saving ? "Saving..." : "Save Changes"}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(customerArchiveTarget)}
+        onClose={() => setCustomerArchiveTarget(null)}
+        centered
+      >
+        <div>
+          <h3 className="text-lg font-bold text-slate-900 mb-4">Archive Customer</h3>
+          <p className="text-sm text-slate-500 mb-6">
+            Archive <span className="font-semibold text-slate-700">{customerArchiveTarget?.name}</span>? They will be moved to the Archived list.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setCustomerArchiveTarget(null)}
+              className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmCustomerArchive}
+              disabled={saving}
+              className="rounded-xl bg-yellow-400 px-4 py-2 text-sm font-semibold text-white hover:bg-yellow-500 disabled:opacity-50"
+            >
+              {saving ? "Archiving..." : "Archive"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget) || Boolean(paymentDeleteTarget) || Boolean(expenseDeleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null);
+          setPaymentDeleteTarget(null);
+          setExpenseDeleteTarget(null);
+        }}
+        title={deleteTarget ? "Delete Transaction" : paymentDeleteTarget ? "Delete Payment" : "Delete Expense"}
+        centered
+      >
+        <div >
+          <p className="text-sm text-slate-500 mb-6">
+            {deleteTarget && "This will remove the sale transaction and restore the stock."}
+            {paymentDeleteTarget && "This will remove the credit payment record."}
+            {expenseDeleteTarget && "This will remove the expense record."}
+          </p>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteTarget(null);
+                setPaymentDeleteTarget(null);
+                setExpenseDeleteTarget(null);
+              }}
+              className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={
+                deleteTarget ? confirmDelete
+                : paymentDeleteTarget ? confirmPaymentDelete
+                : expenseDeleteTarget ? confirmExpenseDelete
+                : undefined
+              }
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+            >
+              Confirm Delete
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(selectedSaleId) && !saving}
+        onClose={() => setSelectedSaleId(null)}
+        centered
+      >
+        <div className="p-5">
+          <h3 className="text-lg font-bold text-slate-900 mb-4">
+            {selectedSale?.entry_type === "payment" ? "Credit Payment Details" : "Sales Transaction Details"}
+          </h3>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Customer
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.customer_name || "-"}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Date
+              </p>
+              <p className="text-sm text-slate-700">
+                {formatDateLocale(selectedSale?.log_date || selectedSale?.date_created || selectedSale?.date_paid) || "-"}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Product
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.brand} - {selectedSale?.weight_class}kg - {selectedSale?.product_status}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Type
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.entry_type === "payment" ? "Credit Payment" : selectedSale?.payment_option || "-"}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Traded
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.lpg_tank_variant || "-"}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Quantity
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.entry_type === "payment" ? "—" : selectedSale?.sale_quantity}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Unit Price
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.entry_type === "payment" ? "—" : formatCurrency(selectedSale?.unit_price)}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Total Billing
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.entry_type === "payment" ? formatCurrency(selectedSale?.balance_paid || 0) : formatCurrency(selectedSale?.total_amount)}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+                Balance Paid
+              </p>
+              <p className="text-sm text-slate-700">
+                {selectedSale?.entry_type === "payment" ? formatCurrency(selectedSale.balance_paid || 0) : "-"}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
+              Notes
+            </p>
+            <p className="text-sm text-slate-700">
+              {selectedSale?.notes || "-"}
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

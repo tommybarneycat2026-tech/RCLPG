@@ -210,11 +210,9 @@ export default function RecordExpenseModal({
             </button>
             <button
               type="submit"
-              className={`px-4 py-2 rounded-xl text-white text-sm font-bold ${
-                isEditing ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"
-              }`}
+              className="px-4 py-2 rounded-xl text-white text-sm font-bold bg-green-600 hover:bg-green-700"
             >
-              {isEditing ? "Review Changes" : "Review Expense"}
+              Review Expense
             </button>
           </div>
         </form>
@@ -237,7 +235,7 @@ export default function RecordExpenseModal({
                 type="button"
                 disabled={saving}
                 onClick={commitExpense}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
+                className="px-4 py-2 rounded-xl bg-green-600 text-white text-sm font-bold hover:bg-green-700"
               >
                 {saving ? "Saving..." : "Confirm"}
               </button>

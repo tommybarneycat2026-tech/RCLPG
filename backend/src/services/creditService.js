@@ -35,12 +35,23 @@ export async function createPaymentRecord(
   client = null
 ) {
   const runner = client ? client.query.bind(client) : query;
-  const result = await runner(
-    `INSERT INTO credit_history (sales_id, payment_option, balance_paid, branch_id)
-     VALUES ($1, $2, $3, $4)
-     RETURNING *`,
-    [saleId, paymentOption, balancePaid, branchId]
-  );
+  const result = branchId
+    ? await runner(
+        `INSERT INTO credit_history (sales_id, payment_option, balance_paid, branch_id)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [saleId, paymentOption, balancePaid, branchId]
+      )
+    : await runner(
+        `INSERT INTO credit_history (sales_id, payment_option, balance_paid, branch_id)
+         SELECT $1, $2, $3, sr.branch_id
+         FROM sales_records sr
+         WHERE sr.sale_id = $1
+         RETURNING *`,
+        [saleId, paymentOption, balancePaid]
+      );
+
+  if (!result.rows[0]) throw new AppError('Sale not found', 404);
   return result.rows[0];
 }
 
@@ -78,14 +89,17 @@ export async function createInitialCreditRecord(
   return null;
 }
 
-export async function createInstallmentPayment(saleId, amount) {
+export async function createInstallmentPayment(saleId, amount, branchId = null) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
     const saleResult = await client.query(
-      `SELECT sale_id, total_amount, status FROM sales_records WHERE sale_id = $1`,
-      [saleId]
+      `SELECT sale_id, total_amount, status, branch_id
+       FROM sales_records
+       WHERE sale_id = $1
+         ${branchId ? 'AND branch_id = $2' : ''}`,
+      branchId ? [saleId, branchId] : [saleId]
     );
     const sale = saleResult.rows[0];
     if (!sale) throw new AppError('Sale not found', 404);
@@ -103,14 +117,15 @@ export async function createInstallmentPayment(saleId, amount) {
     }
 
     const record = await createPaymentRecord(
-      { saleId, paymentOption: 'Credit', balancePaid: paid },
+      { saleId, paymentOption: 'Credit', balancePaid: paid, branchId: sale.branch_id },
       client
     );
 
     await client.query('COMMIT');
+    const totalPaid = await getTotalPaid(saleId);
     return {
       record,
-      totalPaid: await getTotalPaid(saleId),
+      totalPaid,
       remainingCredit: await getRemainingCredit(saleId, sale.total_amount),
     };
   } catch (err) {
@@ -233,6 +248,7 @@ export async function getCreditRegister(branchId = null) {
        c.customer_id,
        c.name AS customer_name,
        c.phone_number,
+       ct.name AS customer_type_name,
        p.brand,
        p.weight_class,
        bi.status AS product_status,
@@ -243,7 +259,8 @@ export async function getCreditRegister(branchId = null) {
          ELSE 'Not Paid'
        END AS credit_status
      FROM sales_records sr
-     JOIN customers c ON c.customer_id = sr.customer_id
+     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+     LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      INNER JOIN (
@@ -280,16 +297,18 @@ export async function getCreditSummary(saleId, branchId = null) {
        sr.date_created,
        c.name AS customer_name,
        c.phone_number,
+       ct.name AS customer_type_name,
        p.brand,
        p.weight_class,
        bi.status AS product_status,
        sr.branch_id,
        b.name AS branch_name
      FROM sales_records sr
-     JOIN customers c ON c.customer_id = sr.customer_id
+     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
      LEFT JOIN branches b ON b.branch_id = sr.branch_id
+     LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
      WHERE sr.sale_id = $1
        ${branchId ? 'AND sr.branch_id = $2' : ''}`,
     branchId ? [saleId, branchId] : [saleId]
@@ -307,6 +326,7 @@ export async function getCreditSummary(saleId, branchId = null) {
     branch_id: sale.branch_id,
     branch_name: sale.branch_name,
     customer_name: sale.customer_name,
+    customer_type_name: sale.customer_type_name,
     phone_number: sale.phone_number,
     product_details: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}`,
     total_cost: Number(sale.total_amount),

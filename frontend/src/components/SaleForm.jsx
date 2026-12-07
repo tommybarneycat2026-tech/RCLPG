@@ -3,6 +3,7 @@ import { formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { Select } from "@mantine/core";
 import LocationSelect from "./LocationSelect";
+import { modalLabelClass, modalFieldClass, modalDisabledFieldClass } from "./formStyles";
 
 
 function formatDateLabel(dateValue) {
@@ -57,6 +58,7 @@ function productOptionLabel(product) {
 
 export default function SaleForm({
   customers,
+  customerTypes = [],
   products,
   brands,
   onSubmit,
@@ -108,6 +110,8 @@ export default function SaleForm({
     initialValues?.lpgTankVariant || brands[0] || "Regasco",
   );
   const [branchId, setBranchId] = useState(initialValues?.branchId || selectedBranchId || "");
+  const [customerType, setCustomerType] = useState(initialValues?.customerType || "");
+  const [customerTypeId, setCustomerTypeId] = useState("");
 
   const productStatus = isFilled ? "Filled Tank" : "Empty Cylinder";
 
@@ -373,6 +377,10 @@ export default function SaleForm({
       showToast("Validation Error", "Please select a customer.", "error");
       return;
     }
+    if (mode === "new" && !customerTypeId) {
+      showToast("Validation Error", "Please select a customer type.", "error");
+      return;
+    }
     const hasAnyLocationCode = Boolean(locationValue.provinceCode || locationValue.municipalityCode || locationValue.barangayCode);
     const locationIsComplete = Boolean(locationValue.provinceCode && locationValue.municipalityCode && locationValue.barangayCode);
     if ((mode === "new" || hasAnyLocationCode) && !locationIsComplete) {
@@ -392,6 +400,7 @@ export default function SaleForm({
       municipalityCode: (mode === "new" || locationIsComplete) ? locationValue.municipalityCode : undefined,
       barangayCode: (mode === "new" || locationIsComplete) ? locationValue.barangayCode : undefined,
       phoneNumber,
+      customer_type_id: mode === "new" ? customerTypeId : undefined,
       priceType,
       paymentMethod: showPaymentMethod ? paymentMethod : "Fully Paid",
       initialPayment:
@@ -412,6 +421,8 @@ export default function SaleForm({
       emptyTankUnitPrice: purchaseTank ? emptyTankUnitPrice : undefined,
       filledTankUnitPrice: purchaseTank ? filledTankUnitPrice : undefined,
       branchId,
+      customerType: mode === "new" ? customerType : undefined,
+      customerTypeId: mode === "new" ? customerTypeId : undefined,
     });
   };
 
@@ -472,14 +483,14 @@ export default function SaleForm({
         </fieldset>
 
         <div>
-          <label htmlFor="sale-branch" className="block text-xs font-bold uppercase text-slate-500 mb-1">Branch</label>
+          <label htmlFor="sale-branch" className={modalLabelClass}>Branch</label>
           {mode === "existing" ? (
             <input
               id="sale-branch"
               value={branches.find((branch) => branch.branch_id === branchId)?.name || customers.find((customer) => customer.customer_id === customerId)?.branch_name || ""}
               readOnly={mode === "existing"}
               disabled={mode === "existing"}
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl bg-slate-50 text-slate-600"
+              className={modalDisabledFieldClass}
             />
           ) : (
             <select
@@ -490,7 +501,7 @@ export default function SaleForm({
                 onBranchChange?.(event.target.value);
               }}
               required
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl"
+              className={modalFieldClass}
             >
               <option value="">Select Branch</option>
               {branches.map((branch) => (
@@ -513,14 +524,15 @@ export default function SaleForm({
               nothingFoundMessage="No matching customers"
               required
               classNames={{
-                label: "text-xs font-bold uppercase text-slate-500 mb-1",
+                label: modalLabelClass,
+                input: "font-sans font-light",
               }}
             />
           ) : (
             <div>
               <label
                 htmlFor="customer-name"
-                className="block text-xs font-bold uppercase text-slate-500 mb-1"
+                className={modalLabelClass}
               >
                 Customer Name
               </label>
@@ -529,14 +541,33 @@ export default function SaleForm({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 required
-                className="w-full text-sm p-3 border border-slate-200 rounded-xl"
+                className={modalFieldClass}
               />
+            </div>
+          )}
+          {mode === "new" && (
+            <div>
+              <label htmlFor="customer-type" className={modalLabelClass}>
+                Customer Type
+              </label>
+              <select
+                id="customer-type"
+                value={customerTypeId}
+                onChange={(event) => setCustomerTypeId(event.target.value)}
+                required
+                className={modalFieldClass}
+              >
+                <option value="">Select Customer Type</option>
+                {customerTypes.map((type) => (
+                  <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
+                ))}
+              </select>
             </div>
           )}
           <div>
             <label
               htmlFor="phone"
-              className="block text-xs font-bold uppercase text-slate-500 mb-1"
+              className={modalLabelClass}
             >
               Phone Number
             </label>
@@ -546,7 +577,7 @@ export default function SaleForm({
               onChange={(e) => setPhoneNumber(e.target.value)}
               readOnly={mode === "existing"}
               disabled={mode === "existing"}
-              className="w-full text-sm p-3 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
+              className={mode === "existing" ? modalDisabledFieldClass : modalFieldClass}
             />
           </div>
         </div>
@@ -695,7 +726,7 @@ export default function SaleForm({
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
                 required
-                className="w-full text-xs py-3 px-4 border border-slate-200 bg-white rounded-xl font-mono"
+                className="w-full text-xs font-sans font-light py-3 px-4 border border-slate-200 bg-white rounded-xl"
               >
                 <option value="" disabled>
                   Select a stock entry
@@ -707,7 +738,6 @@ export default function SaleForm({
                     style={{
                       backgroundColor: option.weightColor,
                       color: "#0f172a",
-                      fontWeight: 600,
                     }}
                   >
                     {option.label}

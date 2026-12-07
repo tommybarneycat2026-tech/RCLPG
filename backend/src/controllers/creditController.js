@@ -41,7 +41,8 @@ export const createPayment = [
   asyncHandler(async (req, res) => {
     const result = await creditService.createInstallmentPayment(
       req.params.saleId,
-      req.body.amount
+      req.body.amount,
+      req.user?.branchId || null
     );
     broadcastRealtime('credits:changed', { action: 'payment-recorded', saleId: req.params.saleId, result });
     broadcastRealtime('sales:changed', { action: 'credit-payment-recorded', saleId: req.params.saleId, result });

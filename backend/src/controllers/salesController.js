@@ -51,6 +51,7 @@ export const createSale = [
   body("is_purchased_tank").optional().isBoolean(),
   body("emptyTankProductId").optional({ values: "falsy" }).isString(),
   body("customerId").optional().isUUID(),
+  body("customer_type_id").optional({ values: "falsy" }).isUUID().withMessage("Invalid customer type"),
   body("customerName")
     .if(body("customerId").not().exists())
     .notEmpty()
@@ -65,6 +66,7 @@ export const createSale = [
       municipalityCode: req.body.municipalityCode,
       barangayCode: req.body.barangayCode,
       streetAddress: req.body.streetAddress,
+      customerTypeId: req.body.customer_type_id,
       productId: req.body.productId,
       quantity: req.body.quantity,
       unitPrice: req.body.unitPrice,

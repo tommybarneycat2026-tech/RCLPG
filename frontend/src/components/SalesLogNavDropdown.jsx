@@ -108,7 +108,7 @@ export function MobileSalesLogNavDropdown({ onNavigate }) {
     <div>
       <button
         type="button"
-        className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm ${active ? "bg-red-50 font-bold text-red-600" : "font-semibold text-slate-600 hover:bg-slate-100"}`}
+        className={`flex w-full min-h-[40px] items-center justify-between rounded-xl px-3 py-3 text-sm ${active ? "bg-red-50 font-bold text-red-600" : "font-semibold text-slate-600 hover:bg-slate-100"}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
@@ -123,7 +123,7 @@ export function MobileSalesLogNavDropdown({ onNavigate }) {
               key={item.view}
               role="menuitem"
               to={`/sales-log?view=${item.view}`}
-              className={`block rounded-lg px-3 py-2 text-sm font-semibold ${selectedView === item.view ? "bg-red-50 text-red-600" : "text-slate-700 hover:bg-slate-100"}`}
+              className={`flex min-h-[40px] items-center rounded-lg px-3 py-3 text-sm font-semibold ${selectedView === item.view ? "bg-red-50 text-red-600" : "text-slate-700 hover:bg-slate-100"}`}
               onClick={onNavigate}
             >
               {item.label}

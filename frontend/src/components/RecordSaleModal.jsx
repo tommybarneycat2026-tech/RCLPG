@@ -16,6 +16,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const { branches, selectedBranchId, isAdministrator, admin } = useAuth();
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [customerTypes, setCustomerTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [confirmSale, setConfirmSale] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -23,12 +24,14 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [productsRes, customersRes] = await Promise.all([
+      const [productsRes, customersRes, customerTypesRes] = await Promise.all([
         api.getProducts({ allInstances: "true" }),
         api.getCustomers(),
+        api.getCustomerTypes(),
       ]);
       setProducts(productsRes.data);
       setCustomers(customersRes.data);
+      setCustomerTypes(customerTypesRes.data || []);
     } catch (err) {
       showToast("Load Failed", err.message, "error");
     } finally {
@@ -118,6 +121,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
         ) : (
           <SaleForm
             customers={customers}
+            customerTypes={customerTypes}
             products={products}
             brands={brands}
             onSubmit={handleSaveRequest}
