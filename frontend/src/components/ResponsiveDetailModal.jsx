@@ -1,7 +1,7 @@
 import Modal from "./Modal";
 import DetailGrid from "./DetailGrid";
 
-export default function ResponsiveDetailModal({ title, onClose, details = [], footer, layout = "boxed", highlightLabel }) {
+export default function ResponsiveDetailModal({ title, onClose, details = [], footer, layout = "boxed", highlightLabel, footerClassName }) {
   const gridDetails = highlightLabel
     ? details.map((item) => ({ ...item, highlight: item.label === highlightLabel }))
     : details;
@@ -22,7 +22,11 @@ export default function ResponsiveDetailModal({ title, onClose, details = [], fo
           ))}
         </dl>
       )}
-      {footer && <div className="flex flex-wrap justify-end gap-2 pt-2">{footer}</div>}
+      {footer && (
+        <div className={footerClassName || "flex flex-wrap justify-end gap-2 pt-2"}>
+          {footer}
+        </div>
+      )}
     </Modal>
   );
 }
