@@ -13,6 +13,7 @@ export const listSales = [
   q("dateFilter").optional().isISO8601(),
   q("customerName").optional().isString(),
   q("productFilter").optional().isString(),
+  q("paymentType").optional().isIn(["all", "fully_paid", "credit", "credit_payment"]),
   asyncHandler(async (req, res) => {
     const result = await salesService.listSales({
       search: req.query.search || "",
@@ -22,6 +23,7 @@ export const listSales = [
       dateFilter: req.query.dateFilter || "",
       customerName: req.query.customerName || "",
       productFilter: req.query.productFilter || "",
+      paymentType: req.query.paymentType || "all",
       branchId: req.user?.branchId || null,
     });
     res.json({ success: true, ...result });

@@ -112,6 +112,10 @@ async function computeSalesSummaryBundle({
         FROM credit_history ch
         JOIN sales_records sr
           ON sr.sale_id = ch.sales_id
+        JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+        LEFT JOIN branches b ON b.branch_id = sr.branch_id
+        JOIN lpg_products p ON p.product_id = sr.product_id
+        JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
         WHERE sr.status IN ('Active','Finished')
           AND ch.payment_option='Credit'
           AND COALESCE(ch.balance_paid,0)>0
@@ -198,6 +202,7 @@ export async function listSales({
   customerName = "",
   productFilter = "",
   dateFilter = "",
+  paymentType = "all",
   branchId = null,
 } = {}) {
   const offset = (page - 1) * limit;
@@ -266,6 +271,15 @@ export async function listSales({
     salesParams.push(branchId);
   }
 
+  let salesPaymentClause = "";
+  if (paymentType === "fully_paid") {
+    salesPaymentClause = `AND COALESCE(ch.payment_option, 'Fully Paid') = 'Fully Paid'`;
+  } else if (paymentType === "credit") {
+    salesPaymentClause = `AND ch.payment_option = 'Credit'`;
+  } else if (paymentType === "credit_payment") {
+    salesPaymentClause = `AND FALSE`;
+  }
+
   const salesBaseWhere = `
      WHERE sr.status IN ${statusFilter}
       AND ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2
@@ -273,7 +287,8 @@ export async function listSales({
        ${salesDate.clause}
        ${salesCustomerClause}
        ${salesProductClause}
-       ${branchClause}`;
+       ${branchClause}
+       ${salesPaymentClause}`;
 
   const paymentParams = [search, `%${search}%`];
   let paymentIdx = 3;
@@ -303,6 +318,7 @@ export async function listSales({
     paymentParams.push(branchId);
   }
 
+  let includePaymentRows = paymentType === "all" || paymentType === "credit_payment";
   const paymentBaseWhere = `
      WHERE sr.status IN ${statusFilter}
        AND ($1 = '' OR c.name ILIKE $2 OR c.location ILIKE $2 OR c.phone_number ILIKE $2
@@ -319,24 +335,38 @@ export async function listSales({
      JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
      JOIN lpg_products p ON p.product_id = sr.product_id
      JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+     LEFT JOIN (
+      SELECT
+        sales_id,
+        CASE
+          WHEN MAX(CASE WHEN payment_option = 'Credit' THEN 1 ELSE 0 END) = 1
+            THEN 'Credit'
+          ELSE 'Fully Paid'
+        END AS payment_option
+      FROM credit_history
+      GROUP BY sales_id
+     ) ch ON ch.sales_id = sr.sale_id
      ${salesBaseWhere}`,
     salesParams,
   );
 
-  const paymentCountResult = await query(
-    `SELECT COUNT(*)::int AS total
-    FROM credit_history ch
-    JOIN sales_records sr ON sr.sale_id = ch.sales_id
-    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
-    JOIN lpg_products p ON p.product_id = sr.product_id
-    JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
-    ${paymentBaseWhere}
-    AND ch.payment_option = 'Credit'`,
-    paymentParams,
-  );
+  const paymentCountResult = includePaymentRows
+    ? await query(
+        `SELECT COUNT(*)::int AS total
+         FROM credit_history ch
+         JOIN sales_records sr ON sr.sale_id = ch.sales_id
+         JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+         JOIN lpg_products p ON p.product_id = sr.product_id
+         JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+         ${paymentBaseWhere}
+         AND ch.payment_option = 'Credit'
+         AND COALESCE(ch.balance_paid, 0) > 0`,
+        paymentParams,
+      )
+    : { rows: [{ total: 0 }] };
 
   const salesDataResult = await query(
-  `SELECT
+    `SELECT
       sr.sale_id,
       sr.customer_id,
       sr.product_id,
@@ -354,6 +384,7 @@ export async function listSales({
       c.location,
       c.phone_number,
       ct.name AS customer_type_name,
+      b.name AS branch_name,
       p.brand,
       p.weight_class,
       bi.status AS product_status,
@@ -362,84 +393,89 @@ export async function listSales({
       GREATEST(sr.total_amount - COALESCE(pay.total_paid, 0), 0)::numeric AS remaining_balance,
       sr.date_created AS log_date,
       'sale' AS entry_type
-   FROM sales_records sr
-   JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
-   LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
-   JOIN lpg_products p ON p.product_id = sr.product_id
-   JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
-   LEFT JOIN (
-    SELECT
-        sales_id,
-        CASE
-            WHEN MAX(CASE WHEN payment_option = 'Credit' THEN 1 ELSE 0 END) = 1
-                THEN 'Credit'
-            ELSE 'Fully Paid'
-        END AS payment_option
-    FROM credit_history
-    GROUP BY sales_id
-) ch ON ch.sales_id = sr.sale_id
-   LEFT JOIN (
-    SELECT sales_id, SUM(balance_paid)::numeric AS total_paid
-    FROM credit_history
-    GROUP BY sales_id
-) pay ON pay.sales_id = sr.sale_id
-   LEFT JOIN (
-    SELECT sales_id, balance_paid
-    FROM (
-      SELECT
-        sales_id,
-        balance_paid,
-        ROW_NUMBER() OVER (PARTITION BY sales_id ORDER BY credit_id ASC) AS row_num,
-        COUNT(*) OVER (PARTITION BY sales_id) AS credit_count
-      FROM credit_history
-      WHERE payment_option = 'Credit'
-    ) ranked_credit
-    WHERE row_num = 1
-      AND credit_count = 1
-   ) initial_credit ON initial_credit.sales_id = sr.sale_id
-   ${salesBaseWhere}
-   ORDER BY sr.date_created DESC`,
-  salesParams,
-  );
-
-  const paymentDataResult = await query(
-    `SELECT
-      ch.credit_id,
-      ch.sales_id AS sale_id,
-      ch.payment_option,
-      ch.balance_paid,
-      ch.date_paid,
-      sr.customer_id,
-      sr.product_id,
-      sr.status,
-      sr.sale_quantity,
-      sr.price_type,
-      sr.unit_price,
-      sr.total_amount,
-      sr.lpg_tank_variant,
-      sr.is_purchased_tank,
-      sr.empty_tank_product_id,
-      sr.date_created,
-      sr.date_updated,
-      c.name AS customer_name,
-      c.location,
-      c.phone_number,
-      p.brand,
-      p.weight_class,
-      bi.status AS product_status,
-      ch.date_paid AS log_date,
-      'payment' AS entry_type
-    FROM credit_history ch
-    JOIN sales_records sr ON sr.sale_id = ch.sales_id
+    FROM sales_records sr
     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+    LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
+    LEFT JOIN branches b ON b.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
-    ${paymentBaseWhere}
-    AND ch.payment_option = 'Credit'
-    AND COALESCE(ch.balance_paid, 0) > 0
-    ORDER BY ch.date_paid DESC`,
-    paymentParams,
+    LEFT JOIN (
+      SELECT
+        sales_id,
+        CASE
+          WHEN MAX(CASE WHEN payment_option = 'Credit' THEN 1 ELSE 0 END) = 1
+            THEN 'Credit'
+          ELSE 'Fully Paid'
+        END AS payment_option
+      FROM credit_history
+      GROUP BY sales_id
+    ) ch ON ch.sales_id = sr.sale_id
+    LEFT JOIN (
+      SELECT sales_id, SUM(balance_paid)::numeric AS total_paid
+      FROM credit_history
+      GROUP BY sales_id
+    ) pay ON pay.sales_id = sr.sale_id
+    LEFT JOIN (
+      SELECT sales_id, balance_paid
+      FROM (
+        SELECT
+          sales_id,
+          balance_paid,
+          ROW_NUMBER() OVER (PARTITION BY sales_id ORDER BY credit_id ASC) AS row_num,
+          COUNT(*) OVER (PARTITION BY sales_id) AS credit_count
+        FROM credit_history
+        WHERE payment_option = 'Credit'
+      ) ranked_credit
+      WHERE row_num = 1
+        AND credit_count = 1
+    ) initial_credit ON initial_credit.sales_id = sr.sale_id
+    ${salesBaseWhere}
+    ORDER BY sr.date_created DESC`,
+    salesParams,
   );
+
+  const paymentDataResult = includePaymentRows
+    ? await query(
+        `SELECT
+          ch.credit_id,
+          ch.sales_id AS sale_id,
+          ch.payment_option,
+          ch.balance_paid,
+          ch.date_paid,
+          sr.customer_id,
+          sr.product_id,
+          sr.status,
+          sr.sale_quantity,
+          sr.price_type,
+          sr.unit_price,
+          sr.total_amount,
+          sr.lpg_tank_variant,
+          sr.is_purchased_tank,
+          sr.empty_tank_product_id,
+          sr.date_created,
+          sr.date_updated,
+          c.name AS customer_name,
+          c.location,
+          c.phone_number,
+          b.name AS branch_name,
+          p.brand,
+          p.weight_class,
+          bi.status AS product_status,
+          ch.date_paid AS log_date,
+          'payment' AS entry_type
+        FROM credit_history ch
+        JOIN sales_records sr ON sr.sale_id = ch.sales_id
+        JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+        LEFT JOIN branches b ON b.branch_id = sr.branch_id
+        JOIN lpg_products p ON p.product_id = sr.product_id
+        JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
+        ${paymentBaseWhere}
+        AND ch.payment_option = 'Credit'
+        AND COALESCE(ch.balance_paid, 0) > 0
+        ORDER BY ch.date_paid DESC`,
+        paymentParams,
+      )
+    : { rows: [] };
 
   const customerTypeBySaleId = new Map(
     salesDataResult.rows.map((row) => [row.sale_id, row.customer_type_name || null]),
@@ -1000,6 +1036,7 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
     JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+    LEFT JOIN branches b ON b.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     ${paymentBaseWhere}
@@ -1077,6 +1114,8 @@ export async function getSalesReportAnalytics(period, startDate, endDate, branch
   const paymentBaseFrom = `
     FROM credit_history ch
     JOIN sales_records sr ON sr.sale_id = ch.sales_id
+    JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+    LEFT JOIN branches b ON b.branch_id = sr.branch_id
     JOIN lpg_products p ON p.product_id = sr.product_id
     JOIN branch_inventory bi ON bi.branch_id = sr.branch_id AND bi.product_id = p.product_id
     WHERE sr.status IN ('Active', 'Finished')

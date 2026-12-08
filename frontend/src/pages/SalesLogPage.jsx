@@ -37,13 +37,13 @@ export default function SalesLogPage() {
   const [customers, setCustomers] = useState([]);
   const [customerTypes, setCustomerTypes] = useState([]);
   const [dateFilter, setDateFilter] = useState("");
-  const [customerNameInput, setCustomerNameInput] = useState("");
-  const customerNameFilter = useDebounce(customerNameInput, 400);
-  const [productFilter, setProductFilter] = useState("");
-  const [brandFilter, setBrandFilter] = useState("");
-  const [weightClassFilter, setWeightClassFilter] = useState("");
+  const [salesSearchInput, setSalesSearchInput] = useState("");
+  const salesSearchFilter = useDebounce(salesSearchInput, 400);
+  const [paymentType, setPaymentType] = useState("all");
+  const [salesPagination, setSalesPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [selectedSaleId, setSelectedSaleId] = useState(null);
+  const [saleOverrideTarget, setSaleOverrideTarget] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [paymentEditTarget, setPaymentEditTarget] = useState(null);
   const [paymentDeleteTarget, setPaymentDeleteTarget] = useState(null);
@@ -120,25 +120,16 @@ export default function SalesLogPage() {
     && (branches?.length || 0) > 1;
 
   const selectedSale = sales.find((s) => s.sale_id === selectedSaleId);
+  const overrideSale = saleOverrideTarget
+    ? sales.find((s) => s.sale_id === saleOverrideTarget.sale_id) || saleOverrideTarget
+    : null;
 
   const filteredSales = useMemo(() => {
     return sales.filter((sale) => {
-      const matchesCustomer = !customerNameInput || String(sale.customer_name || "")
-        .toLowerCase()
-        .includes(customerNameInput.trim().toLowerCase());
-
-      const matchesDate = !dateFilter
+      return !dateFilter
         || formatDateISO(sale.log_date || sale.date_created || sale.date_paid) === dateFilter;
-
-      const matchesBrand = !brandFilter || String(sale.brand || "").toLowerCase() === brandFilter.toLowerCase();
-      const matchesWeight = !weightClassFilter || String(sale.weight_class) === String(weightClassFilter);
-      const matchesProduct = !productFilter || [sale.brand, sale.weight_class, sale.product_status]
-        .filter(Boolean)
-        .some((value) => String(value).toLowerCase().includes(productFilter.trim().toLowerCase()));
-
-      return matchesCustomer && matchesDate && matchesBrand && matchesWeight && matchesProduct;
     });
-  }, [sales, customerNameInput, dateFilter, productFilter, brandFilter, weightClassFilter]);
+  }, [sales, dateFilter]);
 
   const sortedSales = useMemo(() => {
     const field = sortConfig.field;
@@ -159,8 +150,8 @@ export default function SalesLogPage() {
               return sale.customer_name || "";
             case "type":
               return isPayment ? "Credit Payment" : sale.payment_option || "";
-            case "traded":
-              return sale.lpg_tank_variant || "";
+            case "branch":
+              return sale.branch_name || "";
             case "qty":
               return Number(sale.sale_quantity || 0);
             case "unit_price":
@@ -198,8 +189,8 @@ export default function SalesLogPage() {
     return mapped.map((item) => item.sale);
   }, [filteredSales, sortConfig]);
 
-  const totalPages = Math.max(1, Math.ceil(sortedSales.length / pageSize));
-  const pagedSales = sortedSales.slice((page - 1) * pageSize, page * pageSize);
+  const totalPages = Math.max(1, salesPagination.totalPages || 1);
+  const pagedSales = sortedSales;
 
   useEffect(() => {
     if (page > totalPages) {
@@ -209,7 +200,7 @@ export default function SalesLogPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [dateFilter, customerNameInput, productFilter, brandFilter, weightClassFilter]);
+  }, [dateFilter, salesSearchFilter, paymentType]);
 
   useEffect(() => {
     setExpensePage(1);
@@ -229,18 +220,17 @@ export default function SalesLogPage() {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const params = { limit: "100" };
+      const params = { limit: String(pageSize), page: String(page), paymentType };
+      if (salesSearchFilter) params.search = salesSearchFilter;
       if (dateFilter) params.dateFilter = dateFilter;
-      if (customerNameFilter) params.customerName = customerNameFilter;
-      if (productFilter) params.productFilter = productFilter;
 
       const [salesRes, productsRes, customersRes] = await Promise.all([
         api.getSales(params),
         api.getProducts({ allInstances: "true" }),
         api.getCustomers({ includeArchived: String(showArchivedCustomers), ...(selectedBranchId && selectedBranchId !== "all" ? { branchId: selectedBranchId } : {}) }),
       ]);
-      setSales(salesRes.data);
-  
+      setSales(salesRes.data || []);
+      setSalesPagination(salesRes.pagination || { page: 1, totalPages: 1, total: 0 });
       setProducts(productsRes.data);
       setCustomers(customersRes.data);
     } catch (err) {
@@ -248,7 +238,7 @@ export default function SalesLogPage() {
     } finally {
       setLoading(false);
     }
-  }, [dateFilter, customerNameFilter, productFilter, showToast, showArchivedCustomers, customerTypeFilter, selectedBranchId]);
+  }, [page, dateFilter, salesSearchFilter, paymentType, showToast, showArchivedCustomers, customerTypeFilter, selectedBranchId]);
 
   const loadExpenses = useCallback(async () => {
     try {
@@ -343,19 +333,23 @@ export default function SalesLogPage() {
   }, [loadData, loadExpenses]);
 
   const brands = [...new Set(products.map((p) => p.brand))];
-  const weightOptions = [...new Set(products.map((p) => String(p.weight_class)).filter(Boolean))];
 
   const handleOverride = async (payload) => {
-    if (!selectedSaleId) return;
+    if (!overrideSale) return;
     try {
       setSaving(true);
-      await api.updateSale(selectedSaleId, payload);
+      await api.updateSale(overrideSale.sale_id, payload);
       showToast("Ledger Corrected", "Transaction updated successfully.");
+      setSaleOverrideTarget(null);
       setSelectedSaleId(null);
+      setMobileDetail(null);
       await loadData();
     } catch (err) {
       showToast("Update Failed", err.message, "error");
     } finally {
+      setSaleOverrideTarget(null);
+      setSelectedSaleId(null);
+      setMobileDetail(null);
       setSaving(false);
     }
   };
@@ -389,10 +383,16 @@ export default function SalesLogPage() {
       showToast("Payment Updated", "Credit payment updated successfully.");
       setPaymentEditTarget(null);
       setPaymentAmount("");
+      setSelectedSaleId(null);
+      setMobileDetail(null);
       await loadData();
     } catch (err) {
       showToast("Update Failed", err.message, "error");
     } finally {
+      setPaymentEditTarget(null);
+      setPaymentAmount("");
+      setSelectedSaleId(null);
+      setMobileDetail(null);
       setSaving(false);
     }
   };
@@ -437,13 +437,13 @@ export default function SalesLogPage() {
     const isPayment = sale.entry_type === "payment";
     const entrySummary = getSalesEntrySummary(sale);
     setMobileDetail({
-      title: "Sales Log Details",
+      title: isPayment ? "Credit Payment Details" : "Sales Transaction Details",
       details: [
         { label: "Customer", value: sale.customer_name },
         { label: "Customer Type", value: sale.customer_type_name || "-" },
         { label: "Product", value: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}` },
         { label: "Type", value: entrySummary.typeLabel },
-        { label: "Traded", value: sale.lpg_tank_variant || "-" },
+        { label: "Branch", value: sale.branch_name || "-" },
         { label: "Quantity", value: isPayment ? "—" : sale.sale_quantity },
         { label: "Unit Price", value: isPayment ? "—" : formatCurrency(sale.unit_price) },
         { label: "Total Billing", value: isPayment ? formatCurrency(sale.balance_paid || 0) : formatCurrency(sale.total_amount) },
@@ -452,14 +452,28 @@ export default function SalesLogPage() {
       ],
       footer: isAdministrator ? (
         <>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileDetail(null);
+              if (isPayment) {
+                setPaymentDeleteTarget(sale);
+              } else {
+                setDeleteTarget(sale);
+              }
+            }}
+            className={detailDeleteButtonClass}
+          >
+            Delete
+          </button>
           {!isPayment ? (
             <button
               type="button"
               onClick={() => {
                 setMobileDetail(null);
-                setSelectedSaleId(sale.sale_id);
+                setSaleOverrideTarget(sale);
               }}
-              className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700"
+              className={detailEditButtonClass}
             >
               Override
             </button>
@@ -471,25 +485,11 @@ export default function SalesLogPage() {
                 setPaymentEditTarget(sale);
                 setPaymentAmount(sale.balance_paid || "");
               }}
-              className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700"
+              className={detailEditButtonClass}
             >
               Override
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileDetail(null);
-              if (isPayment) {
-                setPaymentDeleteTarget(sale);
-              } else {
-                setDeleteTarget(sale);
-              }
-            }}
-            className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-600"
-          >
-            Delete
-          </button>
         </>
       ) : null,
     });
@@ -814,142 +814,79 @@ export default function SalesLogPage() {
         {activeView === "sales" && (
           <>
             <div className="border-b border-slate-100 pb-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900">
-                  Customer & Sales Log
-                </h2>
-              </div>
-
-              <div className="flex flex-col lg:flex-row lg:items-end gap-3">
-                {isAdministrator && (
-                  <div className="flex flex-wrap gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setSaleModalOpen(true)}
-                      className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
-                    >
-                      Record Sale
-                    </button>
-                  </div>
-                )}
-
-                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <span className="mb-1 block">Customer</span>
-                    <input
-                      type="text"
-                      value={customerNameInput}
-                      onChange={(e) => setCustomerNameInput(e.target.value)}
-                      placeholder="Filter by customer"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <span className="mb-1 block">Date</span>
-                    <input
-                      type="date"
-                      value={dateFilter}
-                      onChange={(e) => setDateFilter(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                    />
-                  </label>
-                  {isMobile ? (
-                    <>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <span className="mb-1 block">Brand</span>
-                        <select
-                          value={brandFilter}
-                          onChange={(e) => setBrandFilter(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                        >
-                          <option value="">All Brands</option>
-                          {brands.map((brand) => (
-                            <option key={brand} value={brand}>
-                              {brand}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        <span className="mb-1 block">Weight Class</span>
-                        <select
-                          value={weightClassFilter}
-                          onChange={(e) => setWeightClassFilter(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                        >
-                          <option value="">All Weights</option>
-                          {weightOptions.map((weight) => (
-                            <option key={weight} value={weight}>
-                              {weight}kg
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </>
-                  ) : (
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                      <span className="mb-1 block">Product</span>
-                      <input
-                        type="text"
-                        value={productFilter}
-                        onChange={(e) => setProductFilter(e.target.value)}
-                        placeholder="Brand, weight, status"
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                      />
-                    </label>
-                  )}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Customer & Sales Log</h2>
+                  <p className="text-xs text-slate-400">
+                    {salesPagination.total} {salesPagination.total === 1 ? "transaction" : "transactions"} total
+                  </p>
                 </div>
-              </div>
-            </div>
 
-            {isAdministrator && selectedSale && (
-              <div className="bg-red-50/50 p-5 rounded-xl border-2 border-red-200 shadow-inner space-y-4">
-                <div className="border-b border-slate-200 pb-2 flex justify-between items-center">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Modify Transaction Values
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Sale ID: {selectedSale.sale_id}
-                    </p>
-                  </div>
+                {isAdministrator && (
                   <button
                     type="button"
-                    onClick={() => setSelectedSaleId(null)}
-                    className="text-slate-400 hover:text-slate-600 text-lg font-bold"
-                    aria-label="Close override panel"
+                    onClick={() => setSaleModalOpen(true)}
+                    className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
                   >
-                    &times;
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                      <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                    </svg>
+                    Record Sale
                   </button>
-                </div>
-                <SaleForm
-                  compact
-                  showPaymentMethod={false}
-                  customers={customers}
-                  products={products}
-                  brands={brands}
-                  initialValues={{
-                    customerId: selectedSale.customer_id,
-                    customerName: selectedSale.customer_name,
-                    location: selectedSale.location,
-                    phoneNumber: selectedSale.phone_number,
-                    priceType: selectedSale.price_type,
-                    brand: selectedSale.brand,
-                    weightClass: selectedSale.weight_class,
-                    isFilled: selectedSale.product_status === "Filled Tank",
-                    productId: selectedSale.product_id,
-                    quantity: selectedSale.sale_quantity,
-                    unitPrice: selectedSale.unit_price,
-                    lpgTankVariant: selectedSale.lpg_tank_variant || "",
-                    purchaseTank: Boolean(selectedSale.is_purchased_tank),
-                    is_purchased_tank: Boolean(selectedSale.is_purchased_tank),
-                    emptyTankProductId: selectedSale.empty_tank_product_id || "",
-                  }}
-                  submitLabel={saving ? "Saving..." : "Commit Entry Correction"}
-                  onSubmit={handleOverride}
-                />
+                )}
               </div>
-            )}
+
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:items-end">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block">Payment Type</span>
+                  <select
+                    value={paymentType}
+                    onChange={(e) => setPaymentType(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  >
+                    <option value="all">All</option>
+                    <option value="fully_paid">Fully Paid</option>
+                    <option value="credit">Credit</option>
+                    <option value="credit_payment">Credit Payment</option>
+                  </select>
+                </label>
+
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block">Date</span>
+                  <input
+                    type="date"
+                    value={dateFilter}
+                    onChange={(e) => setDateFilter(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+                  />
+                </label>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block">Search</span>
+                  <input
+                    type="text"
+                    value={salesSearchInput}
+                    onChange={(e) => setSalesSearchInput(e.target.value)}
+                    placeholder="Search by customer or product"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  />
+                </label>
+              </div>
+
+              {(salesSearchInput || paymentType !== "all" || dateFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSalesSearchInput("");
+                    setPaymentType("all");
+                    setDateFilter("");
+                    setPage(1);
+                  }}
+                  className="w-full self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
 
             {activeView === "sales" && (
               <>
@@ -989,9 +926,8 @@ export default function SalesLogPage() {
                             { key: "log_date", label: "Log Date", align: "text-left" },
                             { key: "product", label: "Product", align: "text-left" },
                             { key: "customer", label: "Customer", align: "text-left" },
-                            { key: "customer_type", label: "Type", align: "text-left" },
                             { key: "type", label: "Entry Type", align: "text-left" },
-                            { key: "traded", label: "Traded", align: "text-center" },
+                            { key: "branch", label: "Branch", align: "text-left" },
                             { key: "qty", label: "Qty", align: "text-center" },
                             { key: "unit_price", label: "Unit Price", align: "text-right" },
                             { key: "total_billing", label: "Total Billing", align: "text-right" },
@@ -1019,10 +955,11 @@ export default function SalesLogPage() {
                           return (
                             <tr
                               key={`${sale.entry_type}-${sale.sale_id}-${sale.log_date}`}
+                              onClick={() => openSaleDetails(sale)}
                               className={
                                 selectedSaleId === sale.sale_id
-                                  ? "bg-red-50"
-                                  : "odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                                  ? "cursor-pointer bg-red-50"
+                                  : "cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
                               }
                             >
                               <td className="p-3">
@@ -1035,18 +972,13 @@ export default function SalesLogPage() {
                                 {sale.customer_name}
                               </td>
                               <td className="p-3">
-                                {sale.customer_type_name || "-"}
-                              </td>
-                              <td className="p-3">
                                 {entrySummary.typeLabel}
                               </td>
-                              <td className="p-3 font-semibold text-indigo-700 text-center">
-                                  {sale.lpg_tank_variant || ""}
+                              <td className="p-3">
+                                {sale.branch_name || "-"}
                               </td>
                               <td className="p-3 text-center font-bold">
-                                {
-                                  isPayment ? " " : sale.sale_quantity
-                                }
+                                {isPayment ? " " : sale.sale_quantity}
                               </td>
                               <td className="p-3 text-center">
                                 {isPayment ? "" : formatCurrency(sale.unit_price)}
@@ -1057,56 +989,13 @@ export default function SalesLogPage() {
                               <td className="p-3 text-center font-semibold text-slate-700">
                                 {entrySummary.balancePaidLabel}
                               </td>
-                              {isAdministrator && (
-                                <td className="p-3 text-center space-x-1">
-                                  {!isPayment && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedSaleId(sale.sale_id)}
-                                        className="text-xs font-bold bg-slate-100 hover:bg-slate-800 hover:text-white px-2 py-1 rounded-lg"
-                                      >
-                                        Override
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setDeleteTarget(sale)}
-                                        className="text-xs font-bold bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-2 py-1 rounded-lg"
-                                      >
-                                        Delete
-                                      </button>
-                                    </>
-                                  )}
-                                  {isPayment && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setPaymentEditTarget(sale);
-                                          setPaymentAmount(sale.balance_paid || "");
-                                        }}
-                                        className="text-xs font-bold bg-slate-100 hover:bg-slate-800 hover:text-white px-2 py-1 rounded-lg"
-                                      >
-                                        Override
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setPaymentDeleteTarget(sale)}
-                                        className="text-xs font-bold bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-2 py-1 rounded-lg"
-                                      >
-                                        Delete
-                                      </button>
-                                    </>
-                                  )}
-                                </td>
-                              )}
                             </tr>
                           );
                         })}
                         {pagedSales.length === 0 && (
                           <tr>
                             <td
-                              colSpan={isAdministrator ? 11 : 10}
+                              colSpan={10}
                               className="py-8 text-center text-slate-400"
                             >
                               No transactions found.
@@ -1118,7 +1007,7 @@ export default function SalesLogPage() {
                   </div>
                 )}
 
-                {sortedSales.length > pageSize && (
+                {totalPages > 1 && (
                   <div className="flex items-center justify-between gap-2 px-2 py-3 sm:gap-3 sm:px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
                     <button
                       type="button"
@@ -1200,7 +1089,7 @@ export default function SalesLogPage() {
                     type="date"
                     value={expenseSingleDate}
                     onChange={(e) => setExpenseSingleDate(e.target.value)}
-                    className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                   />
                 </label>
               )}
@@ -1213,7 +1102,7 @@ export default function SalesLogPage() {
                       type="date"
                       value={expenseStartDate}
                       onChange={(e) => setExpenseStartDate(e.target.value)}
-                      className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                     />
                   </label>
                   <label className="text-[11px] uppercase tracking-wider text-slate-500">
@@ -1233,7 +1122,7 @@ export default function SalesLogPage() {
                 <select
                   value={expenseBranchFilter}
                   onChange={(e) => setExpenseBranchFilter(e.target.value)}
-                  className="w-full min-w-36 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                 >
                   {isAdministrator && <option value="all">All Branches</option>}
                   {(isAdministrator ? branches : branches.filter((branch) => branch.branch_id === selectedBranchId)).map((branch) => (
@@ -1247,7 +1136,7 @@ export default function SalesLogPage() {
                 <select
                   value={expenseCategoryFilter}
                   onChange={(e) => setExpenseCategoryFilter(e.target.value)}
-                  className="w-full min-w-36 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                 >
                   <option value="all">All Expenses</option>
                   {expenseNames.map((name) => (
@@ -1263,7 +1152,7 @@ export default function SalesLogPage() {
                   value={expenseSearchInput}
                   onChange={(e) => setExpenseSearchInput(e.target.value)}
                   placeholder="Search expense or branch"
-                  className="w-full min-w-44 rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
                 />
               </label>
             </div>
@@ -1464,21 +1353,21 @@ export default function SalesLogPage() {
                     disabled={customerPage <= 1}
                     className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                   >
-                    Previous
-                  </button>
-                  <div className="whitespace-nowrap">
-                    Page {customerPage} of {customerTotalPages}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCustomerPage((prev) => Math.min(prev + 1, customerTotalPages))}
-                    disabled={customerPage >= customerTotalPages}
-                    className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
-                  >
-                    Next
-                  </button>
+                  Previous
+                </button>
+                <div className="whitespace-nowrap">
+                  Page {customerPage} of {customerTotalPages}
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setCustomerPage((prev) => Math.min(prev + 1, customerTotalPages))}
+                  disabled={customerPage >= customerTotalPages}
+                  className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+                >
+                  Next
+                </button>
+              </div>
+            )}
             </section>
           </>
         )}
@@ -1519,18 +1408,32 @@ export default function SalesLogPage() {
       )}
 
       {mobileDetail && (
-        <ResponsiveDetailModal
+        <Modal
+          open={true}
           title={mobileDetail.title}
-          details={mobileDetail.details}
-          footer={mobileDetail.footer}
-          layout={mobileDetail.layout}
-          highlightLabel={mobileDetail.highlightLabel}
           onClose={() => setMobileDetail(null)}
-        />
+          size="lg"
+          compact
+        >
+          <div className={isMobile ? "grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2" : "grid grid-cols-2 gap-x-6 gap-y-3"}>
+            {mobileDetail.details.map((detail) => (
+              <div key={detail.label}>
+                               <p className="mb-1 text-xs font-semibold uppercase text-slate-500">{detail.label}</p>
+                <p className="text-sm text-slate-700">{detail.value === null || detail.value === undefined || detail.value === "" ? "-" : detail.value}</p>
+              </div>
+            ))}
+          </div>
+          {mobileDetail.footer && (
+            <div className="mt-4 flex justify-end gap-2">
+              {mobileDetail.footer}
+            </div>
+          )}
+        </Modal>
       )}
 
       {expenseDetailTarget && (
         <Modal
+         
           open={true}
           title="Expense Details"
           onClose={() => setExpenseDetailTarget(null)}
@@ -1557,6 +1460,7 @@ export default function SalesLogPage() {
                 className={detailDeleteButtonClass}
               >
                 Delete
+
               </button>
               <button
                 type="button"
@@ -1565,13 +1469,52 @@ export default function SalesLogPage() {
               >
                 Edit
               </button>
-            </div>
+                       </div>
           )}
         </Modal>
       )}
 
+
+
+     
+
+
       {customerDetailTarget && (
         <Modal
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
           open={true}
           title="Customer Details"
           onClose={() => setCustomerDetailTarget(null)}
@@ -1707,7 +1650,7 @@ export default function SalesLogPage() {
       )}
 
       <Modal
-        open={customerAddOpen}
+        open={Boolean(customerAddOpen)}
         title="Add Customer"
         onClose={() => setCustomerAddOpen(false)}
         size="lg"
@@ -1967,105 +1910,193 @@ export default function SalesLogPage() {
       <Modal
         open={Boolean(selectedSaleId) && !saving}
         onClose={() => setSelectedSaleId(null)}
-        centered
+        title={selectedSale?.entry_type === "payment" ? "Credit Payment Details" : "Sales Transaction Details"}
+        size="lg"
+        compact
       >
-        <div className="p-5">
-          <h3 className="text-lg font-bold text-slate-900 mb-4">
-            {selectedSale?.entry_type === "payment" ? "Credit Payment Details" : "Sales Transaction Details"}
-          </h3>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Customer
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.customer_name || "-"}
-              </p>
+        {selectedSale && (
+          <>
+            <div className={isMobile ? "grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2" : "grid grid-cols-2 gap-x-6 gap-y-3"}>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Customer</p>
+                <p className="text-sm text-slate-700">{selectedSale.customer_name || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Customer Type</p>
+                <p className="text-sm text-slate-700">{selectedSale.customer_type_name || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Date</p>
+                <p className="text-sm text-slate-700">{formatDateLocale(selectedSale.log_date || selectedSale.date_created || selectedSale.date_paid) || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Branch</p>
+                <p className="text-sm font-bold text-green-600">{selectedSale.branch_name || "-"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Product</p>
+                <p className="text-sm text-slate-700">{selectedSale.brand} - {selectedSale.weight_class}kg - {selectedSale.product_status}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Type</p>
+                <p className="text-sm text-slate-700">{getSalesEntrySummary(selectedSale).typeLabel}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Quantity</p>
+                <p className="text-sm text-slate-700">{selectedSale.entry_type === "payment" ? "—" : selectedSale.sale_quantity}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Unit Price</p>
+                <p className="text-sm text-slate-700">{selectedSale.entry_type === "payment" ? "—" : formatCurrency(selectedSale.unit_price)}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Total Billing</p>
+                <p className="text-sm font-bold text-red-600">{selectedSale.entry_type === "payment" ? formatCurrency(selectedSale.balance_paid || 0) : formatCurrency(selectedSale.total_amount)}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Balance Paid</p>
+                <p className="text-sm text-slate-700">{getSalesEntrySummary(selectedSale).balancePaidLabel}</p>
+              </div>
             </div>
+            {isAdministrator && (
+              <div className="mt-4 flex justify-end gap-2">
+                {selectedSale.entry_type === "payment" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSaleId(null);
+                        setPaymentDeleteTarget(selectedSale);
+                      }}
+                      className={detailDeleteButtonClass}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSaleId(null);
+                        setPaymentEditTarget(selectedSale);
+                        setPaymentAmount(selectedSale.balance_paid || "");
+                      }}
+                      className={detailEditButtonClass}
+                    >
+                      Override
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSaleId(null);
+                        setDeleteTarget(selectedSale);
+                      }}
+                      className={detailDeleteButtonClass}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSaleId(null);
+                        setSaleOverrideTarget(selectedSale);
+                      }}
+                      className={detailEditButtonClass}
+                    >
+                      Override
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
 
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Date
-              </p>
-              <p className="text-sm text-slate-700">
-                {formatDateLocale(selectedSale?.log_date || selectedSale?.date_created || selectedSale?.date_paid) || "-"}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Product
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.brand} - {selectedSale?.weight_class}kg - {selectedSale?.product_status}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Type
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.entry_type === "payment" ? "Credit Payment" : selectedSale?.payment_option || "-"}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Traded
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.lpg_tank_variant || "-"}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Quantity
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.entry_type === "payment" ? "—" : selectedSale?.sale_quantity}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Unit Price
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.entry_type === "payment" ? "—" : formatCurrency(selectedSale?.unit_price)}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Total Billing
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.entry_type === "payment" ? formatCurrency(selectedSale?.balance_paid || 0) : formatCurrency(selectedSale?.total_amount)}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-                Balance Paid
-              </p>
-              <p className="text-sm text-slate-700">
-                {selectedSale?.entry_type === "payment" ? formatCurrency(selectedSale.balance_paid || 0) : "-"}
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <p className="text-xs font-semibold text-slate-500 uppercase mb-1">
-              Notes
-            </p>
-            <p className="text-sm text-slate-700">
-              {selectedSale?.notes || "-"}
-            </p>
+      <Modal
+        open={Boolean(paymentEditTarget)}
+        onClose={() => {
+          setPaymentEditTarget(null);
+          setPaymentAmount("");
+        }}
+        title="Override Credit Payment"
+        size="lg"
+        compact
+      >
+        <div className="space-y-4">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+            <span className="mb-1 block">Payment Amount</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={paymentAmount}
+              onChange={(e) => setPaymentAmount(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case text-slate-700"
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentEditTarget(null);
+                setPaymentAmount("");
+              }}
+              className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handlePaymentOverride}
+              disabled={paymentAmount === "" || saving}
+              className={detailEditButtonClass}
+            >
+              {saving ? "Saving..." : "Save Override"}
+            </button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(overrideSale)}
+        onClose={() => setSaleOverrideTarget(null)}
+        title="Modify Transaction Values"
+        size="lg"
+        compact
+      >
+        {overrideSale && (
+          <div className="space-y-4">
+            <p className="text-[11px] text-slate-400">Sale ID: {overrideSale.sale_id}</p>
+            <SaleForm
+              compact
+              showPaymentMethod={false}
+              customers={customers}
+              products={products}
+              brands={brands}
+              initialValues={{
+                customerId: overrideSale.customer_id,
+                customerName: overrideSale.customer_name,
+                location: overrideSale.location,
+                phoneNumber: overrideSale.phone_number,
+                priceType: overrideSale.price_type,
+                brand: overrideSale.brand,
+                weightClass: overrideSale.weight_class,
+                isFilled: overrideSale.product_status === "Filled Tank",
+                productId: overrideSale.product_id,
+                quantity: overrideSale.sale_quantity,
+                unitPrice: overrideSale.unit_price,
+                lpgTankVariant: overrideSale.lpg_tank_variant || "",
+                purchaseTank: Boolean(overrideSale.is_purchased_tank),
+                is_purchased_tank: Boolean(overrideSale.is_purchased_tank),
+                emptyTankProductId: overrideSale.empty_tank_product_id || "",
+              }}
+              submitLabel={saving ? "Saving..." : "Commit Entry Correction"}
+              onSubmit={handleOverride}
+            />
+          </div>
+        )}
       </Modal>
     </div>
   );
