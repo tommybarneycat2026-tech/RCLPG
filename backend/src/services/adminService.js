@@ -20,12 +20,15 @@ export function mapAdmin(row) {
     status: row.status,
     branchId: row.branch_id || null,
     createdAt: row.created_at,
+    ...(row.branch_name !== undefined && { branchName: row.branch_name || null }),
   };
 }
 
 export async function findAdminById(adminId) {
   const result = await query(
-    `SELECT ${ADMIN_SELECT} FROM admins WHERE admin_id = $1 LIMIT 1`,
+    `SELECT ${ADMIN_SELECT},
+            (SELECT b.name FROM branches b WHERE b.branch_id = admins.branch_id) AS branch_name
+     FROM admins WHERE admin_id = $1 LIMIT 1`,
     [adminId]
   );
   return result.rows[0] || null;

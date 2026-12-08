@@ -19,7 +19,7 @@ function DetailItem({ label, value, accent = false }) {
   );
 }
 
-export default function StaffProfileModal({ onClose }) {
+export default function StaffProfileModal({ onClose, onLogout }) {
   const { refreshAdmin, branches } = useAuth();
   const { showToast } = useToast();
   const [profile, setProfile] = useState(null);
@@ -52,7 +52,7 @@ export default function StaffProfileModal({ onClose }) {
       const payload = { name: form.name.trim() };
       if (form.password.trim()) payload.password = form.password;
       const result = await api.updateProfile(payload);
-      setProfile(result.data);
+      setProfile((prev) => ({ ...prev, ...result.data, branchName: result.data?.branchName ?? prev?.branchName }));
       await refreshAdmin();
       setEditing(false);
       setShowPassword(false);
@@ -71,7 +71,9 @@ export default function StaffProfileModal({ onClose }) {
     setForm({ name: profile?.name || '', password: '' });
   };
 
-  const branchLabel = branches?.find((branch) => branch.branch_id === profile?.branchId)?.name || '';
+  const branchLabel = profile?.branchName
+    || branches?.find((branch) => branch.branch_id === profile?.branchId)?.name
+    || '';
 
   if (editing) {
     return (
@@ -164,17 +166,28 @@ export default function StaffProfileModal({ onClose }) {
             <DetailItem label="Branch" value={branchLabel} accent={Boolean(branchLabel)} />
           </div>
 
-          <div className="mt-4 flex justify-end gap-2">
-            <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700"
-            >
-              Edit Profile
-            </button>
+          <div className="mt-4 flex gap-2">
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="hidden xl:inline-flex items-center rounded-xl bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900"
+              >
+                Logout
+              </button>
+            )}
+            <div className="flex flex-1 justify-end gap-2">
+              <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                Edit Profile
+              </button>
+            </div>
           </div>
         </>
       )}

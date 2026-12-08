@@ -56,19 +56,22 @@ function InventoryTable({
             key={p.product_id}
             type="button"
             onClick={() => onView?.(p)}
-            className="block w-full bg-white px-3 py-3 text-left active:bg-slate-50"
+            className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800">Stock</span>
-              <span className="font-black text-slate-900">{p.stock_quantity}</span>
-            </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Date Created</span>
-              <span>{formatDateLocale(p.created_at)}</span>
-            </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Branch</span>
-              <span className="font-bold text-slate-700">{p.branch_name || 'Unknown Branch'}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="truncate font-bold text-slate-800">{p.branch_name || 'Unknown Branch'}</p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {p.status} · <span className="font-semibold text-red-600">{formatCurrency(p.regular_retail)}</span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">Added {formatDateLocale(p.created_at)}</p>
+              </div>
+              <div className="flex shrink-0 flex-col items-end">
+                <span className="text-lg font-black leading-none text-slate-900">{p.stock_quantity}</span>
+                <span className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${healthBadgeClass(p.health_indicator)}`}>
+                  {p.health_indicator}
+                </span>
+              </div>
             </div>
           </button>
         ))}

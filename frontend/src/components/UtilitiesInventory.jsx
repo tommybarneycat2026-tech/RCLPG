@@ -162,26 +162,21 @@ export default function UtilitiesInventory() {
           onClick={() => openDetails(row)}
           className="block w-full bg-white px-6 py-3 text-left active:bg-slate-50"
         >
-          {titleField === "utility" ? (
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800">{row.name || "-"}</span>
-              <span className="font-black text-slate-900">{row.stock_quantity}</span>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate font-bold text-slate-800">
+                {titleField === "utility" ? (row.name || "-") : (row.branch_name || "Unknown Branch")}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Retail · <span className="font-semibold text-red-600">{formatCurrency(row.retail_price)}</span>
+              </p>
             </div>
-          ) : (
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800">Stock</span>
-              <span className="font-black text-slate-900">{row.stock_quantity}</span>
+            <div className="flex shrink-0 flex-col items-end">
+              <span className="text-lg font-black leading-none text-slate-900">{row.stock_quantity}</span>
+              <span className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${healthBadgeClass(utilityHealth(row.stock_quantity))}`}>
+                {utilityHealth(row.stock_quantity)}
+              </span>
             </div>
-          )}
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Retail Price</span>
-            <span>{formatCurrency(row.retail_price)}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-            <span>{titleField === "utility" ? "Health" : "Branch"}</span>
-            <span className="font-bold text-slate-700">
-              {titleField === "utility" ? utilityHealth(row.stock_quantity) : (row.branch_name || "Unknown Branch")}
-            </span>
           </div>
         </button>
       ))}

@@ -8,11 +8,19 @@ import { DesktopInventoryNavDropdown, MobileInventoryNavDropdown } from "./Inven
 import { getManilaYear } from "../utils/dates";
 
 const navClass = ({ isActive }) =>
-  `px-4 py-2.5 text-sm rounded-xl transition ${
+  `px-4 py-2.5 text-sm font-semibold rounded-xl transition ${
     isActive
-      ? "font-bold text-red-600 bg-red-50"
-      : "font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+      ? "text-red-600 bg-red-50"
+      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
   }`;
+
+function ProfileIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5 shrink-0" aria-hidden="true">
+      <path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.42 0-8 2.24-8 5v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1c0-2.76-3.58-5-8-5Z" />
+    </svg>
+  );
+}
 
 export default function Layout({ children }) {
   const { logout, admin, isAdministrator, branches, selectedBranchId, switchBranch } = useAuth();
@@ -59,31 +67,28 @@ export default function Layout({ children }) {
               <NavLink to="/credit-logs" className={navClass}>
                 Credit Logs
               </NavLink>
-              {isAdministrator && (
-                <NavLink to="/admin/profile" className={navClass}>
-                  Admin Profile
-                </NavLink>
-              )}
             </nav>
 
             <div className="hidden xl:flex items-center justify-end space-x-2 justify-self-end">
-              {!isAdministrator && (
+              {isAdministrator ? (
+                <NavLink
+                  to="/admin/profile"
+                  className={(state) => `${navClass(state)} inline-flex items-center gap-2`}
+                >
+                  <ProfileIcon />
+                  Admin Profile
+                </NavLink>
+              ) : (
                 <button
                   type="button"
                   onClick={() => setProfileOpen(true)}
-                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2.5 rounded-xl transition"
+                  className={`${navClass({ isActive: profileOpen })} inline-flex items-center gap-2`}
                   aria-label="Open profile"
                 >
+                  <ProfileIcon />
                   Profile
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-3 py-2.5 rounded-xl transition"
-              >
-                Logout
-              </button>
             </div>
 
             <button
@@ -142,7 +147,7 @@ export default function Layout({ children }) {
             <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-label="Mobile Navigation">
               <Link
                 to="/dashboard"
-                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-red-600 bg-red-50"
+                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600"
                 onClick={() => setMobileOpen(false)}
               >
                 Dashboard & Sales
@@ -151,7 +156,7 @@ export default function Layout({ children }) {
               <MobileSalesLogNavDropdown onNavigate={() => setMobileOpen(false)} />
               <Link
                 to="/credit-logs"
-                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm text-slate-600 hover:bg-slate-100"
+                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100"
                 onClick={() => setMobileOpen(false)}
               >
                 Credit Logs
@@ -159,7 +164,7 @@ export default function Layout({ children }) {
               {isAdministrator && (
                 <Link
                   to="/admin/profile"
-                  className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm text-slate-600 hover:bg-slate-100"
+                  className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100"
                   onClick={() => setMobileOpen(false)}
                 >
                   Admin Profile
@@ -172,7 +177,7 @@ export default function Layout({ children }) {
                     setProfileOpen(true);
                     setMobileOpen(false);
                   }}
-                  className="flex w-full min-h-[40px] items-center rounded-xl px-3 py-3 text-left text-sm text-slate-600 hover:bg-slate-100"
+                  className="flex w-full min-h-[40px] items-center rounded-xl px-3 py-3 text-left text-sm font-bold text-slate-600 hover:bg-slate-100"
                 >
                   Profile
                 </button>
@@ -202,7 +207,7 @@ export default function Layout({ children }) {
       </footer>
 
       {profileOpen && !isAdministrator && (
-        <StaffProfileModal onClose={() => setProfileOpen(false)} />
+        <StaffProfileModal onClose={() => setProfileOpen(false)} onLogout={handleLogout} />
       )}
     </div>
   );
