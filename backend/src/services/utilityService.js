@@ -1,6 +1,7 @@
 import pool, { query } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { manilaDayStart, manilaDayEnd } from "../utils/timezone.js";
+import { buildExportDateFilter } from "../utils/dateFilters.js";
 
 function normalizeUtility(row) {
   return {
@@ -223,6 +224,34 @@ export async function listUtilitySales({ page = 1, limit = 10, date = "", custom
     data: result.rows.map((row) => ({ ...row, sale_quantity: Number(row.sale_quantity), unit_price: Number(row.unit_price), total_amount: Number(row.total_amount) })),
     pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   };
+}
+
+export async function getUtilitySalesForExport({ period, startDate, endDate, customerName = "", utilityName = "", branchId = null } = {}) {
+  // Date placeholders come first ($1..), then customer, utility, branch.
+  const { where: dateClause, params } = buildExportDateFilter(period, startDate, endDate, "us.date_created");
+  let customerClause = "";
+  if (customerName) { params.push(`%${customerName}%`); customerClause = `AND COALESCE(c.name, us.customer_name, '') ILIKE $${params.length}`; }
+  let utilityClause = "";
+  if (utilityName) { params.push(`%${utilityName}%`); utilityClause = `AND u.name ILIKE $${params.length}`; }
+  let branchClause = "";
+  if (branchId) { params.push(branchId); branchClause = `AND us.branch_id = $${params.length}`; }
+
+  const result = await query(
+    `SELECT us.utility_sale_id, us.date_created, us.sale_quantity, us.unit_price, us.total_amount,
+            u.name AS utility_name,
+            COALESCE(c.name, us.customer_name) AS customer_name,
+            ct.name AS customer_type_name,
+            b.name AS branch_name
+     FROM utility_sales us
+     JOIN utilities u ON u.utility_id=us.utility_id
+     JOIN branches b ON b.branch_id=us.branch_id
+     LEFT JOIN customers c ON c.customer_id=us.customer_id AND c.branch_id=us.branch_id
+     LEFT JOIN customer_type ct ON ct.customer_type_id=c.customer_type_id
+     WHERE 1=1 ${dateClause} ${customerClause} ${utilityClause} ${branchClause}
+     ORDER BY us.date_created DESC`,
+    params,
+  );
+  return result.rows.map((row) => ({ ...row, sale_quantity: Number(row.sale_quantity), unit_price: Number(row.unit_price), total_amount: Number(row.total_amount) }));
 }
 
 export async function createUtilitySale(payload, branchId) {

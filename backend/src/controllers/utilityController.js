@@ -1,7 +1,10 @@
 import { body, param, query as q } from "express-validator";
-import { asyncHandler } from "../middleware/errorHandler.js";
+import { asyncHandler, AppError } from "../middleware/errorHandler.js";
 import { broadcastRealtime } from "../utils/realtime.js";
+import { EXPORT_PERIODS, describeExportPeriod } from "../utils/dateFilters.js";
+import { resolveExportBranchId } from "../utils/branchScope.js";
 import * as utilityService from "../services/utilityService.js";
+import * as reportService from "../services/reportService.js";
 
 export const listUtilities = [
   q("search").optional().isString(),
@@ -71,6 +74,39 @@ export const listUtilitySales = [
       branchId: req.user?.branchId || null,
     });
     res.json({ success: true, ...result });
+  }),
+];
+
+export const downloadUtilitySales = [
+  q("period").isIn(EXPORT_PERIODS).withMessage("Invalid period"),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
+  q("customerName").optional().isString(),
+  q("utilityName").optional().isString(),
+  q("branchId").optional({ values: "falsy" }).isString(),
+  asyncHandler(async (req, res) => {
+    const { period, startDate, endDate } = req.query;
+    if (period === "single" && !startDate) throw new AppError("A date is required", 400);
+    if (period === "custom" && (!startDate || !endDate)) throw new AppError("Start and end dates are required for custom range", 400);
+    if (period === "custom" && startDate > endDate) throw new AppError("Start date cannot be after end date", 400);
+
+    const rows = await utilityService.getUtilitySalesForExport({
+      period,
+      startDate,
+      endDate,
+      customerName: req.query.customerName || "",
+      utilityName: req.query.utilityName || "",
+      branchId: resolveExportBranchId(req),
+    });
+    const buffer = await reportService.buildUtilitySalesPdfBuffer(
+      rows,
+      "RCLPG Utility Sales",
+      describeExportPeriod(period, startDate, endDate),
+      req.user?.name,
+    );
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="RCLPG_Utility_Sales_${period}_${Date.now()}.pdf"`);
+    res.send(buffer);
   }),
 ];
 

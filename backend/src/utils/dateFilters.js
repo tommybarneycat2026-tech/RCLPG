@@ -160,3 +160,40 @@ export function buildExportDateFilter(period, startDate, endDate, dateColumn = '
 
   return { where: clauses.length ? `AND ${clauses.join(' AND ')}` : '', params, nextIdx: idx };
 }
+
+/** Period values accepted by the PDF download modal. */
+export const EXPORT_PERIODS = ['today', 'weekly', 'monthly', 'first_half', 'second_half', 'yearly', 'single', 'custom'];
+
+/** Human-readable label for an export period, printed in PDF headers. */
+export function describeExportPeriod(period, startDate, endDate) {
+  const start = normalizeDateValue(startDate);
+  const end = normalizeDateValue(endDate);
+  const year = start ? start.slice(0, 4) : String(getManilaYear());
+
+  switch (period) {
+    case 'today':
+    case 'current_day':
+      return 'Today';
+    case 'weekly':
+    case 'week':
+      return 'This Week';
+    case 'monthly':
+    case 'month':
+      if (!start) return 'This Month';
+      return new Date(`${start.slice(0, 7)}-01T12:00:00`).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
+    case 'yearly':
+    case 'year':
+      return year;
+    case 'first_half':
+      return `First Half (Jan–Jun) ${year}`;
+    case 'second_half':
+      return `Second Half (Jul–Dec) ${year}`;
+    case 'single':
+    case 'daily':
+      return start || 'Single Date';
+    case 'custom':
+      return start && end ? `${start} to ${end}` : 'Custom Range';
+    default:
+      return period || 'All';
+  }
+}

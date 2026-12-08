@@ -43,13 +43,15 @@ export async function findAdminByEmail(email) {
 export async function listAdmins({ includeArchived = false } = {}) {
   const status = includeArchived ? 'Archived' : 'Active';
   const result = await query(
-    `SELECT ${ADMIN_SELECT}
-     FROM admins
-     WHERE status = $1
-     ORDER BY name ASC`,
+    `SELECT a.admin_id, a.name, a.username, a.email, a.phone_number, a.role, a.status,
+            a.branch_id, a.created_at, b.name AS branch_name
+     FROM admins a
+     LEFT JOIN branches b ON b.branch_id = a.branch_id
+     WHERE a.status = $1
+     ORDER BY a.name ASC`,
     [status]
   );
-  return result.rows.map(mapAdmin);
+  return result.rows.map((row) => ({ ...mapAdmin(row), branchName: row.branch_name || null }));
 }
 
 export async function updateOwnProfile(adminId, role, fields) {

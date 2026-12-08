@@ -1,7 +1,6 @@
 import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { SQL_TODAY, sqlManilaDate } from '../utils/timezone.js';
-
+import { SQL_TODAY, sqlManilaDate, toManilaDateISO, getManilaTodayISO } from '../utils/timezone.js';
 let customerLocationColumnsCache = null;
 
 async function getCustomerLocationColumns(db = { query }) {
@@ -85,6 +84,100 @@ export async function listCustomers(search = '', branchId = null, includeArchive
     params
   );
   return result.rows;
+}
+
+function manilaDaysSince(value) {
+  if (!value) return null;
+  const from = new Date(`${toManilaDateISO(value)}T00:00:00Z`);
+  const today = new Date(`${getManilaTodayISO()}T00:00:00Z`);
+  return Math.max(0, Math.round((today - from) / 86400000));
+}
+
+const PURCHASE_FILTER_RANGES = {
+  '19_below': [null, 19],
+  '20_24': [20, 24],
+  '25_28': [25, 28],
+  '29_30': [29, 30],
+  '25_30': [25, 30],
+};
+
+/**
+ * Customer List rows for the PDF export, filtered by branch, customer
+ * (name/location/phone search), location codes and customer type.
+ */
+export async function getCustomersForExport({
+  branchId = null,
+  includeArchived = false,
+  customerTypeId = null,
+  search = '',
+  customerId = null,
+  provinceCode = '',
+  municipalityCode = '',
+  barangayCode = '',
+  purchaseFilter = 'all',
+} = {}) {
+  await getCustomerLocationColumns(query);
+
+  // Placeholders: search ($1, $2), archived, then optional type and branch.
+  const params = [search, `%${search}%`];
+  const searchClause = `AND ($${params.length - 1} = '' OR c.name ILIKE $${params.length} OR c.location ILIKE $${params.length} OR c.phone_number ILIKE $${params.length})`;
+  params.push(includeArchived);
+  const archivedClause = `AND c.is_archived = $${params.length}`;
+  let typeClause = '';
+  if (customerTypeId) {
+    params.push(customerTypeId);
+    typeClause = `AND c.customer_type_id = $${params.length}`;
+  }
+  let customerClause = '';
+  if (customerId) {
+    params.push(customerId);
+    customerClause = `AND c.customer_id = $${params.length}`;
+  }
+  let branchClause = '';
+  if (branchId) {
+    params.push(branchId);
+    branchClause = `AND c.branch_id = $${params.length}`;
+  }
+
+  const result = await query(
+    `SELECT c.customer_id, c.name, c.location,
+            ${customerLocationSelect('c')},
+            c.phone_number, c.branch_id, b.name AS branch_name,
+            ct.name AS customer_type_name,
+            c.is_archived, c.created_at,
+            COALESCE(lpg.total_lpg_bought, 0)::int AS total_lpg_bought,
+            lpg.latest_lpg_purchase_date
+     FROM customers c
+     LEFT JOIN branches b ON b.branch_id = c.branch_id
+     LEFT JOIN customer_type ct ON ct.customer_type_id = c.customer_type_id
+     LEFT JOIN (
+       SELECT sr.customer_id,
+              sr.branch_id,
+              COALESCE(SUM(sr.sale_quantity), 0)::int AS total_lpg_bought,
+              MAX(sr.date_created) AS latest_lpg_purchase_date
+       FROM sales_records sr
+       JOIN lpg_products p ON p.product_id = sr.product_id
+       WHERE sr.status IN ('Active', 'Finished')
+       GROUP BY sr.customer_id, sr.branch_id
+     ) lpg ON lpg.customer_id = c.customer_id AND lpg.branch_id = c.branch_id
+     WHERE 1=1 ${searchClause} ${archivedClause} ${typeClause} ${customerClause} ${branchClause}
+     ORDER BY c.name ASC`,
+    params,
+  );
+
+  const range = PURCHASE_FILTER_RANGES[purchaseFilter];
+  return result.rows.filter((row) => {
+    if (provinceCode && row.province_code !== provinceCode) return false;
+    if (municipalityCode && row.municipality_code !== municipalityCode) return false;
+    if (barangayCode && row.barangay_code !== barangayCode) return false;
+    if (range) {
+      const days = manilaDaysSince(row.latest_lpg_purchase_date);
+      if (days === null) return false;
+      if (range[0] !== null && days < range[0]) return false;
+      if (days > range[1]) return false;
+    }
+    return true;
+  });
 }
 
 export async function getCustomerById(customerId, client = null, branchId = null) {

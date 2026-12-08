@@ -1,5 +1,6 @@
 import pool, { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { buildExportDateFilter } from '../utils/dateFilters.js';
 
 export const PAYMENT_OPTIONS = ['Fully Paid', 'Credit'];
 
@@ -246,7 +247,19 @@ export function sortCreditRegisterRows(rows) {
   });
 }
 
-export async function getCreditRegister(branchId = null) {
+export async function getCreditRegister(branchId = null, { period = null, startDate = null, endDate = null } = {}) {
+  // Optional export period filter on the sale date. Date placeholders come
+  // first; the branch placeholder is numbered after them.
+  const dateFilter = period
+    ? buildExportDateFilter(period, startDate, endDate, 'sr.date_created')
+    : { where: '', params: [], nextIdx: 1 };
+  const params = [...dateFilter.params];
+  let branchClause = '';
+  if (branchId) {
+    branchClause = `AND sr.branch_id = $${dateFilter.nextIdx}`;
+    params.push(branchId);
+  }
+
   const result = await query(
     `SELECT
        sr.sale_id,
@@ -287,8 +300,9 @@ export async function getCreditRegister(branchId = null) {
      ) pay ON pay.sales_id = sr.sale_id
      JOIN branches b ON b.branch_id = sr.branch_id
      WHERE sr.status IN ('Active', 'Finished')
-       ${branchId ? 'AND sr.branch_id = $1' : ''}`,
-    branchId ? [branchId] : [],
+       ${dateFilter.where}
+       ${branchClause}`,
+    params,
   );
 
   return sortCreditRegisterRows(result.rows).map((row) => ({
@@ -296,7 +310,7 @@ export async function getCreditRegister(branchId = null) {
     total_paid: Number(row.total_paid),
     total_amount: Number(row.total_amount),
     remaining_credit: Number(row.remaining_credit),
-    product_details: `${row.brand} - ${row.weight_class}kg - ${row.product_status}`,
+    product_details: `${row.brand} - ${row.weight_class}kg`,
   }));
 }
 
@@ -339,7 +353,7 @@ export async function getCreditSummary(saleId, branchId = null) {
     customer_name: sale.customer_name,
     customer_type_name: sale.customer_type_name,
     phone_number: sale.phone_number,
-    product_details: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}`,
+    product_details: `${sale.brand} - ${sale.weight_class}kg`,
     total_cost: Number(sale.total_amount),
     total_paid: totalPaid,
     remaining_credit: remainingCredit,

@@ -2,7 +2,15 @@ import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
 
 export async function listBranches() {
-  const result = await query('SELECT branch_id, name, location, status, created_at FROM branches ORDER BY name ASC');
+  const result = await query(
+    `SELECT b.branch_id, b.name, b.location, b.status, b.created_at,
+            (SELECT COUNT(*)::int FROM admins a
+              WHERE a.branch_id = b.branch_id AND a.status = 'Active') AS staff_count,
+            (SELECT COUNT(*)::int FROM customers c
+              WHERE c.branch_id = b.branch_id AND c.is_archived = FALSE) AS customer_count
+     FROM branches b
+     ORDER BY b.name ASC`
+  );
   return result.rows;
 }
 

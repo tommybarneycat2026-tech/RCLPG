@@ -5,8 +5,9 @@ import * as reportService from "../services/reportService.js";
 import * as creditService from "../services/creditService.js";
 import * as expenseService from "../services/expenseService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
-import { toManilaDateISO } from "../utils/timezone.js";
 import { isAdministratorRole } from "../utils/roles.js";
+import { resolveExportBranchId } from "../utils/branchScope.js";
+import { describeExportPeriod } from "../utils/dateFilters.js";
 
 export const getMetrics = asyncHandler(async (req, res) => {
   // Brand-level sales distribution now lives inside the Sales Report
@@ -112,18 +113,20 @@ export const downloadSalesLog = [
   q("period")
     .isIn(["today", "daily", "weekly", "monthly", "first_half", "second_half", "yearly", "single", "custom"]).withMessage("Invalid period"),
   q("startDate").optional().isISO8601(),
+  q("branchId").optional({ values: "falsy" }).isString(),
   asyncHandler(async (req, res) => {
     const { period, startDate, endDate, format } = req.query;
+    const branchId = resolveExportBranchId(req);
 
     const exportPeriod = period === 'today' ? 'current_day' : period;
     const rows =
       format === 'pdf' || !format
-        ? await salesService.getSalesLogPdfRows(exportPeriod, startDate, endDate, req.user?.branchId || null)
-        : await salesService.getReportRows(exportPeriod, startDate, endDate, req.user?.branchId || null);
+        ? await salesService.getSalesLogPdfRows(exportPeriod, startDate, endDate, branchId)
+        : await salesService.getReportRows(exportPeriod, startDate, endDate, branchId);
 
     const analytics =
       format === 'pdf' || !format
-        ? await salesService.getSalesReportAnalytics(exportPeriod, startDate, endDate, req.user?.branchId || null)
+        ? await salesService.getSalesReportAnalytics(exportPeriod, startDate, endDate, branchId)
         : null;
 
     const title = 'RCLPG Customer & Sales Log';
@@ -200,22 +203,30 @@ export const downloadCreditLog = [
   q('period')
     .isIn(['daily', 'weekly', 'monthly', 'first_half', 'second_half', 'yearly', 'single', 'custom'])
     .withMessage('Invalid period'),
-  q('startDate').optional().isISO8601(),
-  q('endDate').optional().isISO8601(),
+  q('startDate').optional({ values: 'falsy' }).isISO8601(),
+  q('endDate').optional({ values: 'falsy' }).isISO8601(),
+  q('branchId').optional({ values: 'falsy' }).isString(),
   asyncHandler(async (req, res) => {
     const { period, startDate, endDate } = req.query;
-    const rows = await creditService.getCreditRegister(req.user?.branchId || null);
-    let filtered = rows;
-    if (period === 'daily' && startDate) {
-      filtered = rows.filter((r) => toManilaDateISO(r.date_created) === startDate);
-    } else if (period === 'single' && startDate) {
-      filtered = rows.filter((r) => toManilaDateISO(r.date_created) === startDate);
-    } else if (period === 'monthly' && startDate) {
-      const targetMonth = toManilaDateISO(startDate).slice(0, 7);
-      filtered = rows.filter((r) => toManilaDateISO(r.date_created).slice(0, 7) === targetMonth);
+
+    if (period === 'single' && !startDate) {
+      return res.status(400).json({ success: false, message: 'Date is required for a custom date' });
+    }
+    if (period === 'custom' && (!startDate || !endDate)) {
+      return res.status(400).json({ success: false, message: 'Start and end dates are required for custom range' });
     }
 
+    // "Daily" without a date means today (Manila business date).
+    const exportPeriod = period === 'daily' && !startDate ? 'today' : period;
+    const branchId = resolveExportBranchId(req);
+    const filtered = await creditService.getCreditRegister(branchId, {
+      period: exportPeriod,
+      startDate: startDate || null,
+      endDate: endDate || null,
+    });
+
     const summary = {
+      periodLabel: describeExportPeriod(exportPeriod, startDate, endDate),
       totalOutstanding: filtered.reduce((s, r) => s + (r.remaining_credit || 0), 0),
       totalPaid: filtered.reduce((s, r) => s + (r.total_paid || 0), 0),
       totalRemaining: filtered.reduce((s, r) => s + (r.remaining_credit || 0), 0),

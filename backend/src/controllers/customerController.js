@@ -1,8 +1,10 @@
 import { body, param, query as q } from 'express-validator';
 import * as customerService from '../services/customerService.js';
+import * as reportService from '../services/reportService.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
 import { broadcastRealtime } from '../utils/realtime.js';
 import { isAdministratorRole } from '../utils/roles.js';
+import { resolveExportBranchId } from '../utils/branchScope.js';
 
 export const listCustomers = [
   q('search').optional().isString(),
@@ -21,6 +23,43 @@ export const listCustomers = [
       req.query.customerTypeId || null,
     );
     res.json({ success: true, data: customers });
+  }),
+];
+
+export const downloadCustomerList = [
+  q('search').optional().isString(),
+  q('customerId').optional({ values: 'falsy' }).isString(),
+  q('includeArchived').optional().isIn(['true', 'false']),
+  q('customerTypeId').optional({ values: 'falsy' }).isUUID(),
+  q('branchId').optional({ values: 'falsy' }).isString(),
+  q('provinceCode').optional({ values: 'falsy' }).isString(),
+  q('municipalityCode').optional({ values: 'falsy' }).isString(),
+  q('barangayCode').optional({ values: 'falsy' }).isString(),
+  q('purchaseFilter').optional({ values: 'falsy' }).isIn(['all', '19_below', '20_24', '25_28', '29_30', '25_30']),
+  q('filterSummary').optional({ values: 'falsy' }).isString().isLength({ max: 300 }),
+  asyncHandler(async (req, res) => {
+    const branchId = resolveExportBranchId(req);
+    const rows = await customerService.getCustomersForExport({
+      branchId,
+      includeArchived: req.query.includeArchived === 'true',
+      customerTypeId: req.query.customerTypeId || null,
+      search: req.query.search || '',
+      customerId: req.query.customerId || null,
+      provinceCode: req.query.provinceCode || '',
+      municipalityCode: req.query.municipalityCode || '',
+      barangayCode: req.query.barangayCode || '',
+      purchaseFilter: req.query.purchaseFilter || 'all',
+    });
+    const title = req.query.includeArchived === 'true' ? 'RCLPG Customer List (Archived)' : 'RCLPG Customer List';
+    const buffer = await reportService.buildCustomerListPdfBuffer(
+      rows,
+      title,
+      req.query.filterSummary || 'All customers',
+      req.user?.name,
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="RCLPG_Customer_List_${Date.now()}.pdf"`);
+    res.send(buffer);
   }),
 ];
 

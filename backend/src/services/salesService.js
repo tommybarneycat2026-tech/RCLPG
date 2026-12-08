@@ -1009,6 +1009,10 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
   if (branchId) {
     shiftedPaymentBranchWhere = `AND sr.branch_id = $${saleParams.length + paymentParams.length}`;
   }
+  // Payment placeholders continue after the sale params: date filter, then branch.
+  const paymentBaseWhere = `WHERE sr.status IN ('Active', 'Finished', 'Dropped', 'Archived')
+      ${shiftedPayment.whereClause}
+      ${shiftedPaymentBranchWhere}`;
 
   const paymentSql = `
     SELECT
@@ -1025,7 +1029,6 @@ export async function getSalesLogPdfRows(period, startDate, endDate, branchId = 
       c.name AS customer_name,
       c.location,
       c.phone_number,
-      ct.name AS customer_type_name,
       p.brand,
       p.weight_class,
       bi.status AS product_status,
