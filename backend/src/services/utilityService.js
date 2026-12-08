@@ -1,7 +1,8 @@
 import pool, { query } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
-import { manilaDayStart, manilaDayEnd } from "../utils/timezone.js";
-import { buildExportDateFilter } from "../utils/dateFilters.js";
+import { manilaDayStart, manilaDayEnd, sqlManilaDate } from "../utils/timezone.js";
+import { buildExportDateFilter, buildReportDateFilter } from "../utils/dateFilters.js";
+import * as expenseService from "./expenseService.js";
 
 function normalizeUtility(row) {
   return {
@@ -196,12 +197,14 @@ export async function listUtilitySales({ page = 1, limit = 10, date = "", custom
   if (customerName) { params.push(`%${customerName}%`); customerClause = `AND COALESCE(c.name, us.customer_name, '') ILIKE $${params.length}`; }
   let utilityClause = "";
   if (utilityName) { params.push(`%${utilityName}%`); utilityClause = `AND u.name ILIKE $${params.length}`; }
+  // Join with spaces so adjacent clauses never fuse (e.g. "$1AND").
+  const whereClauses = [branchClause, dateClause, customerClause, utilityClause].filter(Boolean).join(" ");
   const countParams = [...params];
   const count = await query(
     `SELECT COUNT(*)::int AS total FROM utility_sales us
      JOIN utilities u ON u.utility_id=us.utility_id
      LEFT JOIN customers c ON c.customer_id=us.customer_id AND c.branch_id=us.branch_id
-     WHERE 1=1 ${branchClause}${dateClause}${customerClause}${utilityClause}`,
+     WHERE 1=1 ${whereClauses}`,
     countParams,
   );
   const offset = (page - 1) * limit;
@@ -214,7 +217,7 @@ export async function listUtilitySales({ page = 1, limit = 10, date = "", custom
      JOIN utilities u ON u.utility_id=us.utility_id
      JOIN branches b ON b.branch_id=us.branch_id
      LEFT JOIN customers c ON c.customer_id=us.customer_id AND c.branch_id=us.branch_id
-     WHERE 1=1 ${branchClause}${dateClause}${customerClause}${utilityClause}
+     WHERE 1=1 ${whereClauses}
      ORDER BY us.date_created DESC
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
@@ -252,6 +255,104 @@ export async function getUtilitySalesForExport({ period, startDate, endDate, cus
     params,
   );
   return result.rows.map((row) => ({ ...row, sale_quantity: Number(row.sale_quantity), unit_price: Number(row.unit_price), total_amount: Number(row.total_amount) }));
+}
+
+function formatPeso(value) {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value || 0));
+}
+
+/**
+ * Utility sales summary + daily trend for the Dashboard Sales Report.
+ * Cost of goods uses the branch's current utility original price, mirroring
+ * how LPG cost uses the current branch_inventory initial price.
+ */
+export async function getUtilitySalesReport({ quickFilter = "month", startDate, endDate, branchId = null } = {}) {
+  // Date placeholders come first ($1..), then branch.
+  const { where: dateClause, params } = buildReportDateFilter(quickFilter, startDate, endDate, "us.date_created");
+  let branchClause = "";
+  if (branchId) { params.push(branchId); branchClause = `AND us.branch_id = $${params.length}`; }
+
+  const baseFrom = `
+    FROM utility_sales us
+    LEFT JOIN branch_utility_inventory bui
+      ON bui.branch_id = us.branch_id
+     AND bui.utility_id = us.utility_id
+    WHERE 1=1 ${dateClause} ${branchClause}`;
+
+  const [summaryResult, dailyResult, totalExpenses, expenseByDate] = await Promise.all([
+    query(
+      `SELECT COALESCE(SUM(us.total_amount), 0)::numeric AS revenue,
+              COALESCE(SUM(COALESCE(bui.original_price, 0) * us.sale_quantity), 0)::numeric AS cost,
+              COALESCE(SUM(us.sale_quantity), 0)::int AS units_sold,
+              COUNT(*)::int AS total_orders
+       ${baseFrom}`,
+      params,
+    ),
+    query(
+      `SELECT ${sqlManilaDate("us.date_created")} AS date,
+              COALESCE(SUM(us.total_amount), 0)::numeric AS revenue,
+              COALESCE(SUM(COALESCE(bui.original_price, 0) * us.sale_quantity), 0)::numeric AS cost
+       ${baseFrom}
+       GROUP BY ${sqlManilaDate("us.date_created")}
+       ORDER BY ${sqlManilaDate("us.date_created")} ASC`,
+      params,
+    ),
+    expenseService.getTotalExpenses({ quickFilter, startDate, endDate, branchId }),
+    expenseService.getDailyExpenseTotals({ quickFilter, startDate, endDate, branchId }),
+  ]);
+
+  const row = summaryResult.rows[0];
+  const revenue = Number(row.revenue || 0);
+  const cost = Number(row.cost || 0);
+  const grossProfit = Number((revenue - cost).toFixed(2));
+  const netIncome = Number((grossProfit - totalExpenses).toFixed(2));
+
+  const byDate = new Map();
+  const entryFor = (date) => {
+    const key = String(date);
+    if (!byDate.has(key)) byDate.set(key, { date, revenue: 0, cost: 0, totalExpenses: 0 });
+    return byDate.get(key);
+  };
+  dailyResult.rows.forEach((day) => {
+    const entry = entryFor(day.date);
+    entry.revenue = Number(day.revenue || 0);
+    entry.cost = Number(day.cost || 0);
+  });
+  expenseByDate.forEach((day) => {
+    entryFor(day.date).totalExpenses = Number(day.totalExpenses || 0);
+  });
+
+  const dailyMetrics = Array.from(byDate.values())
+    .sort((a, b) => new Date(a.date) - new Date(b.date))
+    .map((day) => {
+      const dayGrossProfit = Number((day.revenue - day.cost).toFixed(2));
+      return {
+        ...day,
+        grossProfit: dayGrossProfit,
+        netIncome: Number((dayGrossProfit - day.totalExpenses).toFixed(2)),
+      };
+    });
+
+  return {
+    summary: {
+      totalSalesRevenue: revenue,
+      costOfGoodsSold: cost,
+      grossProfit,
+      totalExpenses,
+      netIncome,
+      totalOrders: row.total_orders || 0,
+      totalUnitsSold: row.units_sold || 0,
+      totalSalesRevenueFormula: `${row.total_orders || 0} utility sale(s), ${row.units_sold || 0} unit(s)`,
+      grossProfitFormula: `${formatPeso(revenue)} - ${formatPeso(cost)}`,
+      netIncomeFormula: `(${formatPeso(revenue)} - ${formatPeso(cost)}) - ${formatPeso(totalExpenses)}`,
+    },
+    dailyMetrics,
+  };
 }
 
 export async function createUtilitySale(payload, branchId) {

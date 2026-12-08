@@ -209,9 +209,7 @@ export default function CreditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [searchTermInput, setSearchTermInput] = useState('');
-  const [customerFilterInput, setCustomerFilterInput] = useState('');
   const searchTerm = useDebounce(searchTermInput, 300);
-  const customerFilter = useDebounce(customerFilterInput, 300);
   const [dateFilter, setDateFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('');
@@ -256,16 +254,13 @@ export default function CreditLogsPage() {
   }, [loadData]);
 
   const filteredCredits = useMemo(() => {
-    const query = searchTermInput.trim().toLowerCase();
+    const query = searchTerm.trim().toLowerCase();
 
     return credits.filter((row) => {
+      // One search box covers customer name, phone number, and product.
       const matchesSearch = !query || [row.customer_name, row.phone_number, row.product_details]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query));
-
-      const matchesCustomer = !customerFilterInput || String(row.customer_name || '')
-        .toLowerCase()
-        .includes(customerFilterInput.trim().toLowerCase());
 
       const matchesStatus = statusFilter === 'all'
         || (statusFilter === 'paid' ? row.credit_status === 'Paid' : row.credit_status !== 'Paid');
@@ -278,9 +273,9 @@ export default function CreditLogsPage() {
       const matchesBranch = !branchFilter
         || String(row.branch_id || '') === String(branchFilter);
 
-      return matchesSearch && matchesCustomer && matchesStatus && matchesDate && matchesBrand && matchesWeight && matchesBranch;
+      return matchesSearch && matchesStatus && matchesDate && matchesBrand && matchesWeight && matchesBranch;
     });
-  }, [credits, customerFilterInput, dateFilter, searchTermInput, statusFilter, brandFilter, weightClassFilter, branchFilter]);
+  }, [credits, dateFilter, searchTerm, statusFilter, brandFilter, weightClassFilter, branchFilter]);
 
   const sortedCredits = useMemo(() => {
     const field = sortConfig.field;
@@ -322,7 +317,7 @@ export default function CreditLogsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [customerFilter, dateFilter, searchTerm, statusFilter, brandFilter, weightClassFilter, branchFilter]);
+  }, [dateFilter, searchTerm, statusFilter, brandFilter, weightClassFilter, branchFilter]);
 
   const brandOptions = [...new Set(credits.map((row) => row.brand).filter(Boolean))];
   const weightOptions = [...new Set(credits.map((row) => String(row.weight_class)).filter(Boolean))];
@@ -361,39 +356,28 @@ export default function CreditLogsPage() {
 
   return (
     <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-      <div className="border-b border-slate-100 pb-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">Customer Credit Register</h2>
-          <button type="button" onClick={() => setDownloadOpen(true)} className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-xl">Download Credit Log</button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-100 pb-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Customer Credit Register</h2>
+          <p className="text-xs text-red-600 font-bold uppercase tracking-wider">UTANG DESK</p>
+          <p className="text-xs text-slate-400">Track outstanding balances, installment payments, and customer credit status</p>
         </div>
-        <p className="text-xs text-red-600 font-bold uppercase tracking-wider mt-1">UTANG DESK</p>
-        <p className="text-xs text-slate-400 mt-1">Track outstanding balances, installment payments, and customer credit status</p>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <button
+            type="button"
+            onClick={() => setDownloadOpen(true)}
+            className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l9 7 9-7M4 11h16" />
+            </svg>
+            Download PDF
+          </button>
+        </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {!isMobile && (
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            <span className="mb-1 block">Search</span>
-            <input
-              type="text"
-              value={searchTermInput}
-              onChange={(e) => setSearchTermInput(e.target.value)}
-              placeholder="Customer, number, product"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-            />
-          </label>
-        )}
-        <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          <span className="mb-1 block">Customer</span>
-          <input
-            type="text"
-            value={customerFilterInput}
-            onChange={(e) => setCustomerFilterInput(e.target.value)}
-            placeholder="Filter by customer"
-            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-          />
-        </label>
-        <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+      <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end justify-end">
+        <label className="text-xs font-bold uppercase tracking-wider text-slate-500 md:w-44">
           <span className="mb-1 block">Date</span>
           <input
             type="date"
@@ -402,7 +386,7 @@ export default function CreditLogsPage() {
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
           />
         </label>
-        <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+        <label className="text-xs font-bold uppercase tracking-wider text-slate-500 md:w-44">
           <span className="mb-1 block">Credit Status</span>
           <select
             value={statusFilter}
@@ -445,7 +429,7 @@ export default function CreditLogsPage() {
           </>
         )}
         {isAdministrator && (
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-500 md:w-48">
             <span className="mb-1 block">Branch</span>
             <select
               value={branchFilter}
@@ -459,40 +443,47 @@ export default function CreditLogsPage() {
             </select>
           </label>
         )}
+        <label className="text-xs font-bold uppercase tracking-wider text-slate-500 md:w-72">
+          <span className="mb-1 block">Search</span>
+          <input
+            type="text"
+            value={searchTermInput}
+            onChange={(e) => setSearchTermInput(e.target.value)}
+            placeholder="Customer, number, product"
+            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
+          />
+        </label>
       </div>
 
       {isMobile ? (
-        <div className="space-y-2">
+        <div className={`-mx-6 divide-y divide-slate-200 border-t border-slate-200 ${filteredCredits.length > pageSize ? "" : "-mb-6 overflow-hidden rounded-b-xl"}`}>
           {pagedCredits.map((row) => (
             <button
               key={row.sale_id}
               type="button"
               onClick={() => openCreditDetails(row)}
-              className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+              className="block w-full bg-white px-6 py-3 text-left active:bg-slate-50"
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="font-bold text-slate-800">{row.customer_name}</span>
                 <span className="font-black text-red-600">{formatCurrency(row.remaining_credit)}</span>
               </div>
-              <p className="mt-2 text-[11px] text-slate-500">Type: {row.customer_type_name || '-'}</p>
-              <p className="mt-1 text-[11px] text-slate-500">{row.product_details}</p>
+              <p className="mt-2 text-[11px] text-slate-500">{row.product_details}</p>
             </button>
           ))}
           {filteredCredits.length === 0 && (
-            <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+            <p className="p-4 text-center text-sm text-slate-400">
               {credits.length === 0 ? 'No credit sales recorded.' : 'No matching credit sales found.'}
             </p>
           )}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+        <div className={`-mx-6 overflow-x-auto ${filteredCredits.length > pageSize ? "" : "-mb-6 rounded-b-xl"}`}>
           <table className="w-full min-w-[900px] text-left text-xs sm:text-sm whitespace-nowrap">
             <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
               <tr>
                 <th className="p-3 cursor-pointer" onClick={() => handleSort('branch_name')}>Branch{sortConfig.field === 'branch_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
                 <th className="p-3 cursor-pointer" onClick={() => handleSort('customer_name')}>Customer Name{sortConfig.field === 'customer_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
-                <th className="p-3 cursor-pointer" onClick={() => handleSort('customer_type_name')}>Type{sortConfig.field === 'customer_type_name' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
-                <th className="p-3 cursor-pointer" onClick={() => handleSort('phone_number')}>Number{sortConfig.field === 'phone_number' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
                 <th className="p-3 cursor-pointer" onClick={() => handleSort('product_details')}>Product Details{sortConfig.field === 'product_details' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
                 <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('total_amount')}>Product Price{sortConfig.field === 'total_amount' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
                 <th className="p-3 cursor-pointer text-center" onClick={() => handleSort('total_paid')}>Total Paid{sortConfig.field === 'total_paid' && (sortConfig.direction === 'asc' ? ' ▲' : ' ▼')}</th>
@@ -512,8 +503,6 @@ export default function CreditLogsPage() {
                 >
                   <td className="p-3 font-bold text-slate-800">{row.branch_name || '-'}</td>
                   <td className="p-3 font-bold text-slate-800">{row.customer_name}</td>
-                  <td className="p-3 font-bold text-slate-800">{row.customer_type_name || '-'}</td>
-                  <td className="p-3 font-mono text-xs">{row.phone_number || '-'}</td>
                   <td className="p-3">{row.product_details}</td>
                   <td className="p-3 text-center">{formatCurrency(row.total_amount)}</td>
                   <td className="p-3 text-center text-emerald-600 font-bold">{formatCurrency(row.total_paid)}</td>
@@ -522,7 +511,7 @@ export default function CreditLogsPage() {
                 </tr>
               ))}
               {filteredCredits.length === 0 && (
-                <tr><td colSpan={9} className="text-center py-8 text-slate-400">{credits.length === 0 ? 'No credit sales recorded.' : 'No matching credit sales found.'}</td></tr>
+                <tr><td colSpan={7} className="text-center py-8 text-slate-400">{credits.length === 0 ? 'No credit sales recorded.' : 'No matching credit sales found.'}</td></tr>
               )}
             </tbody>
           </table>
@@ -530,7 +519,7 @@ export default function CreditLogsPage() {
       )}
 
       {filteredCredits.length > pageSize && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+        <div className="-mx-6 -mb-6 rounded-b-xl flex items-center justify-between gap-3 px-6 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 !mt-0">
           <button
             type="button"
             onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
@@ -571,7 +560,7 @@ export default function CreditLogsPage() {
         />
       )}
       {downloadOpen && (
-        <DownloadCreditLogModal onClose={() => setDownloadOpen(false)} />
+        <DownloadCreditLogModal initialBranchId={branchFilter} onClose={() => setDownloadOpen(false)} />
       )}
     </div>
   );

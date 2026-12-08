@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { subscribeRealtime } from "../utils/realtime";
 import LoadingSpinner from "../components/LoadingSpinner";
 import Modal from "../components/Modal";
-import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
+import InventoryDetailModal from "../components/InventoryDetailModal";
 import BrandAutocomplete from "../components/BrandAutocomplete";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilitiesInventory from "../components/UtilitiesInventory";
@@ -24,6 +24,7 @@ const emptyForm = {
   regularRetail: "",
   wholesalePrice: "",
   initialPrice: "",
+  branchId: "",
 };
 
 function healthBadgeClass(indicator) {
@@ -41,7 +42,7 @@ function InventoryTable({
 
   if (!products.length) {
     return (
-      <p className="text-xs text-slate-400 italic py-3">
+      <p className="text-xs text-slate-400 italic px-3 py-3">
         No products match the current filters.
       </p>
     );
@@ -49,13 +50,13 @@ function InventoryTable({
 
   if (isMobile) {
     return (
-      <div className="space-y-2">
+      <div className="divide-y divide-slate-200">
         {products.map((p) => (
           <button
             key={p.product_id}
             type="button"
             onClick={() => onView?.(p)}
-            className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+            className="block w-full bg-white px-3 py-3 text-left active:bg-slate-50"
           >
             <div className="flex items-center justify-between">
               <span className="text-sm font-bold text-slate-800">Stock</span>
@@ -76,7 +77,7 @@ function InventoryTable({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+    <div className="overflow-x-auto">
       <table className="w-full min-w-[900px] text-left text-xs sm:text-sm whitespace-nowrap">
         <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
           <tr>
@@ -131,7 +132,6 @@ function InventoryTable({
           })}
         </tbody>
       </table>
-      <hr />
     </div>
   );
 }
@@ -218,40 +218,28 @@ export default function InventoryPage() {
       title: "Inventory Details",
       details: [
         { label: "Brand", value: product.brand || "-" },
-        { label: "Status", value: product.status },
-        { label: "Branch", value: product.branch_name || 'Unknown Branch' },
+        { label: "Status", value: product.status || "-" },
         { label: "Weight", value: `${product.weight_class}kg` },
-        { label: "Health", value: product.health_indicator },
         { label: "Stock", value: product.stock_quantity },
+        { label: "Health", value: product.health_indicator || "-" },
         { label: "Consumer Price", value: formatCurrency(product.regular_retail) },
         { label: "Retail Price", value: formatCurrency(product.wholesale_price) },
         { label: "Original Price", value: isAdministrator ? formatCurrency(product.initial_price) : null },
         { label: "Date Created", value: formatDateLocale(product.created_at) },
+        { label: "Branch", value: product.branch_name || "Unknown Branch", accent: true },
       ],
-      footer: isAdministrator ? (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileDetail(null);
-              setDeleteTarget(product);
-            }}
-            className="rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-600"
-          >
-            Delete
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileDetail(null);
-              setEditProduct(product);
-            }}
-            className="rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-700"
-          >
-            Edit
-          </button>
-        </>
-      ) : null,
+      onDelete: isAdministrator
+        ? () => {
+            setMobileDetail(null);
+            setDeleteTarget(product);
+          }
+        : null,
+      onEdit: isAdministrator
+        ? () => {
+            setMobileDetail(null);
+            setEditProduct(product);
+          }
+        : null,
     });
   };
 
@@ -267,7 +255,7 @@ export default function InventoryPage() {
         regularRetail: Number(form.regularRetail),
         wholesalePrice: Number(form.wholesalePrice),
         initialPrice: Number(form.initialPrice),
-        branchId: branchFilter || selectedBranchId || undefined,
+        branchId: form.branchId,
       });
       showToast("Record Created", "Product saved successfully.");
       setForm(emptyForm);
@@ -391,7 +379,7 @@ export default function InventoryPage() {
                 Weight - {weightClass} kg
               </h5>
             </div>
-            <div className="p-2 sm:p-3">
+            <div>
               <InventoryTable
                 products={visibleProducts}
                 onView={openProductDetails}
@@ -428,26 +416,20 @@ export default function InventoryPage() {
     <div className="space-y-6">
       <BrandInventoryOverview refreshKey={inventoryRefreshKey} />
 
-      <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
-        <div className="border-b border-slate-100 pb-2">
+      <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div className="border-b border-slate-100 pb-4">
           <h2 className="text-base font-bold text-slate-900">
             Quick Catalog Interactive Filters
           </h2>
           <p className="text-xs text-slate-400">All filters work together</p>
         </div>
-        <div className={`grid grid-cols-1 ${isAdministrator ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
-          <div>
-            <label
-              htmlFor="brand-filter"
-              className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
-            >
-              Brand
-            </label>
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isAdministrator ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} lg:items-end`}>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="mb-1 block">Brand</span>
             <select
-              id="brand-filter"
               value={brandFilter}
               onChange={(e) => setBrandFilter(e.target.value)}
-              className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
             >
               <option value="">All Brands</option>
               {brands.map((b) => (
@@ -456,20 +438,14 @@ export default function InventoryPage() {
                 </option>
               ))}
             </select>
-          </div>
+          </label>
           {isAdministrator && (
-            <div>
-              <label
-                htmlFor="branch-filter"
-                className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
-              >
-                Branch
-              </label>
+            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <span className="mb-1 block">Branch</span>
               <select
-                id="branch-filter"
                 value={branchFilter}
                 onChange={(e) => setBranchFilter(e.target.value)}
-                className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
               >
                 <option value="">All Branches</option>
                 {branches.map((branch) => (
@@ -478,46 +454,49 @@ export default function InventoryPage() {
                   </option>
                 ))}
               </select>
-            </div>
-          )}
-          <div>
-            <label
-              htmlFor="condition-filter"
-              className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
-            >
-              Tank Condition
             </label>
+          )}
+          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="mb-1 block">Tank Condition</span>
             <select
-              id="condition-filter"
               value={conditionFilter}
               onChange={(e) => setConditionFilter(e.target.value)}
-              className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
             >
               <option value="">All Conditions</option>
               <option value="filled">Filled Tanks</option>
               <option value="empty">Empty Cylinders</option>
             </select>
-          </div>
-          <div>
-            <label
-              htmlFor="stock-filter"
-              className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
-            >
-              Live Stock Warning Tier
-            </label>
+          </label>
+          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <span className="mb-1 block">Live Stock Warning Tier</span>
             <select
-              id="stock-filter"
               value={stockTierFilter}
               onChange={(e) => setStockTierFilter(e.target.value)}
-              className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
             >
               <option value="">All Stocks</option>
               <option value="out">Out of Stock</option>
               <option value="low">Low Stock (&lt;5)</option>
               <option value="good">Good Stock (&gt;5)</option>
             </select>
-          </div>
+          </label>
         </div>
+
+        {(brandFilter || (isAdministrator && branchFilter) || conditionFilter || stockTierFilter) && (
+          <button
+            type="button"
+            onClick={() => {
+              setBrandFilter("");
+              if (isAdministrator) setBranchFilter("");
+              setConditionFilter("");
+              setStockTierFilter("");
+            }}
+            className="w-full self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline"
+          >
+            Clear filters
+          </button>
+        )}
       </section>
 
       {isAdministrator && (
@@ -528,11 +507,21 @@ export default function InventoryPage() {
             </h2>
             <button
               type="button"
-              onClick={() => setAddModalOpen(true)}
+              onClick={() => {
+                const defaultBranchId = branchFilter
+                  || (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : "");
+                setForm({ ...emptyForm, branchId: defaultBranchId });
+                setAddModalOpen(true);
+              }}
               className="bg-red-600 hover:bg-red-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl"
             >
-              Add New Product
-            </button>
+              <div className="flex items-center gap-2">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                  <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                </svg>  
+                  Add New Product
+              </div>
+              </button>
           </div>
         </section>
       )}
@@ -608,6 +597,28 @@ export default function InventoryPage() {
             onSubmit={handleCreate}
             className="space-y-3"
           >
+            <div>
+              <label
+                htmlFor="add-product-branch"
+                className="block text-[11px] font-bold uppercase text-slate-500 mb-1"
+              >
+                Branch
+              </label>
+              <select
+                id="add-product-branch"
+                value={form.branchId}
+                onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+                required
+                className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+              >
+                <option value="">Select Branch</option>
+                {branches.map((branch) => (
+                  <option key={branch.branch_id} value={branch.branch_id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <BrandAutocomplete
@@ -760,7 +771,7 @@ export default function InventoryPage() {
                 type="button"
                 disabled={saving}
                 onClick={handleUpdate}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
               >
                 Save Changes
               </button>
@@ -888,11 +899,12 @@ export default function InventoryPage() {
       )}
 
       {mobileDetail && (
-        <ResponsiveDetailModal
+        <InventoryDetailModal
           title={mobileDetail.title}
           onClose={() => setMobileDetail(null)}
           details={mobileDetail.details}
-          footer={mobileDetail.footer}
+          onDelete={mobileDetail.onDelete}
+          onEdit={mobileDetail.onEdit}
         />
       )}
 

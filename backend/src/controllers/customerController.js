@@ -144,7 +144,9 @@ export const createCustomer = [
   body('barangayCode').optional({ values: 'falsy' }).isString(),
   body('streetAddress').optional({ values: 'falsy' }).trim().isString(),
   asyncHandler(async (req, res) => {
-    const branchId = req.body.branchId || req.user?.branchId || null;
+    const branchId = isAdministratorRole(req.user?.role)
+      ? (req.body.branchId || req.user?.branchId || null)
+      : (req.user?.branchId || null);
     const customer = await customerService.createCustomer({
       name: req.body.name,
       location: req.body.location,

@@ -5,7 +5,7 @@ let customerLocationColumnsCache = null;
 
 async function getCustomerLocationColumns(db = { query }) {
   if (customerLocationColumnsCache) return customerLocationColumnsCache;
-  const executor = typeof db === 'function' ? db : db?.query;
+  const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
     throw new AppError('Database query executor is unavailable', 500);
   }
@@ -22,7 +22,7 @@ async function getCustomerLocationColumns(db = { query }) {
 
 async function validateCustomerType(customerTypeId, db = { query }) {
   if (!customerTypeId) return;
-  const executor = typeof db === 'function' ? db : db?.query;
+  const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
     throw new AppError('Database query executor is unavailable', 500);
   }
@@ -233,9 +233,12 @@ export async function createCustomer({ name, location, phoneNumber, branchId, pr
   return { ...created, customer_type_name: typeResult.rows[0]?.customer_type_name || null };
 }
 
-export async function updateCustomer(customerId, { name, location, phoneNumber, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, branchId = null) {
-  if (customerTypeId) await validateCustomerType(customerTypeId);
-  const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress });
+export async function updateCustomer(customerId, { name, location, phoneNumber, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, branchId = null, client = null) {
+  // When a transaction client is passed (e.g. from a sale override), every
+  // query runs inside that transaction so a later failure rolls it back.
+  const db = client || { query };
+  if (customerTypeId) await validateCustomerType(customerTypeId, db);
+  const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, db);
   const params = [customerId, name.trim(), phoneNumber?.trim() || null];
   const sets = ['name = $2', 'phone_number = $3'];
   let index = 4;
@@ -249,7 +252,7 @@ export async function updateCustomer(customerId, { name, location, phoneNumber, 
     }
   }
 
-  const availableColumns = await getCustomerLocationColumns({ query });
+  const availableColumns = await getCustomerLocationColumns(db);
   if (resolved) {
     sets.push(`location = $${index++}`); params.push(resolved.location);
     if (availableColumns.has('province_code')) { sets.push(`province_code = $${index++}`); params.push(resolved.provinceCode); }
@@ -266,7 +269,7 @@ export async function updateCustomer(customerId, { name, location, phoneNumber, 
     params.push(branchId);
   }
 
-  const result = await query(
+  const result = await db.query(
     `UPDATE customers
      SET ${sets.join(', ')}
      WHERE customer_id = $1${branchClause}
@@ -278,7 +281,7 @@ export async function updateCustomer(customerId, { name, location, phoneNumber, 
   );
   if (!result.rows[0]) throw new AppError('Customer not found', 404);
   const updated = result.rows[0];
-  const typeResult = await query(
+  const typeResult = await db.query(
     `SELECT name AS customer_type_name FROM customer_type WHERE customer_type_id = $1`,
     [updated.customer_type_id],
   );
@@ -344,7 +347,7 @@ export const OVERDUE_61_90_END_DAY = 90;
 export const OVERDUE_90_PLUS_START_DAY = 91;
 
 async function resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress } = {}, db = { query }) {
-  const executor = typeof db === 'function' ? db : db?.query;
+  const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
     throw new AppError('Database query executor is unavailable', 500);
   }

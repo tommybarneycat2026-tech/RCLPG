@@ -117,7 +117,10 @@ export const updateSale = [
       purchaseTank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       is_purchased_tank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       emptyTankProductId: req.body.emptyTankProductId,
-    });
+    },
+    // Staff may only override sales in their own branch; administrators are
+    // not branch-restricted here.
+    isAdministratorRole(req.admin?.role) ? null : (req.user?.branchId || null));
     broadcastRealtime("sales:changed", { action: "updated", sale });
     broadcastRealtime("inventory:changed", { action: "stock-updated", resource: "sale", sale });
     res.json({ success: true, data: sale });

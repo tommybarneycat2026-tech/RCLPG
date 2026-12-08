@@ -6,6 +6,7 @@ import LoadingSpinner from "./LoadingSpinner";
 import Modal from "./Modal";
 import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import RecordUtilitySaleModal from "./RecordUtilitySaleModal";
+import DownloadPeriodModal from "./DownloadPeriodModal";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
 import { detailDeleteButtonClass, detailEditButtonClass } from "./DetailGrid";
@@ -26,6 +27,7 @@ export default function UtilitySalesView() {
   const [editingSale, setEditingSale] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -92,16 +94,30 @@ export default function UtilitySalesView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => { setEditingSale(null); setSaleModalOpen(true); }}
-          className="flex w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
-        >
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
-            <path d="M10 4v12M4 10h12" strokeLinecap="round" />
-          </svg>
-          Record Utility Sale
-        </button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          {isAdministrator && (
+            <button
+              type="button"
+              onClick={() => setDownloadModalOpen(true)}
+              className="flex w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 sm:w-auto"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l9 7 9-7M4 11h16" />
+              </svg>
+              Download PDF
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { setEditingSale(null); setSaleModalOpen(true); }}
+            className="flex w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
+          >
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+              <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+            </svg>
+            Record Utility Sale
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -111,14 +127,14 @@ export default function UtilitySalesView() {
       </div>
 
       {isMobile ? (
-        <div className="space-y-2">{sales.map((row) => (
-          <button key={row.utility_sale_id} type="button" onClick={() => openDetails(row)} className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:bg-slate-50">
+        <div className={`-mx-4 sm:-mx-6 divide-y divide-slate-200 border-t border-slate-200 ${pagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 overflow-hidden rounded-b-xl"}`}>{sales.map((row) => (
+          <button key={row.utility_sale_id} type="button" onClick={() => openDetails(row)} className="block w-full cursor-pointer bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6">
             <div className="flex justify-between"><span className="font-bold text-slate-800">{row.utility_name}</span><span className="font-black text-red-600">{formatCurrency(row.total_amount)}</span></div>
             <p className="mt-2 text-[11px] text-slate-500">{row.customer_name || "Walk-in"} · Qty {row.sale_quantity} · {formatDateLocale(row.date_created)}</p>
           </button>
         ))}{!sales.length && <p className="py-8 text-center text-sm text-slate-400">No utility sales found.</p>}</div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm"><table className="w-full min-w-[760px] text-left text-xs sm:text-sm whitespace-nowrap">
+        <div className={`-mx-4 sm:-mx-6 overflow-x-auto ${pagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 rounded-b-xl"}`}><table className="w-full min-w-[760px] text-left text-xs sm:text-sm whitespace-nowrap">
           <thead className="bg-red-500 font-bold uppercase tracking-wider text-slate-100"><tr>
             <th className="w-[18%] p-3">Date</th>
             <th className="w-[18%] p-3">Utility</th>
@@ -140,10 +156,22 @@ export default function UtilitySalesView() {
         </table></div>
       )}
 
-      {pagination.totalPages > 1 && <div className="flex items-center justify-between text-xs"><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</button><span>Page {page} of {pagination.totalPages}</span><button type="button" disabled={page >= pagination.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</button></div>}
+      {pagination.totalPages > 1 && <div className={`-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-6 !mt-0`}><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</button><span>Page {page} of {pagination.totalPages}</span><button type="button" disabled={page >= pagination.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</button></div>}
 
       {saleModalOpen && <RecordUtilitySaleModal open={saleModalOpen} editingSale={editingSale} onClose={() => { setSaleModalOpen(false); setEditingSale(null); }} onSuccess={loadData} />}
       {deleteTarget && <Modal title="Delete Utility Sale" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" onClick={deleteSale} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">Confirm Delete</button></>}><p className="text-sm text-slate-600">Delete this utility sale and restore <strong>{deleteTarget.sale_quantity}</strong> stock?</p></Modal>}
+      {downloadModalOpen && (
+        <DownloadPeriodModal
+          open={downloadModalOpen}
+          onClose={() => setDownloadModalOpen(false)}
+          onDownload={(params) => api.downloadUtilitySales({ ...params, customerName, utilityName })}
+          title="Download Utility Sales"
+          description="Export Utility Sales to PDF for the selected branch and period. Customer and Utility filters on this page are also applied."
+          successTitle="Utility Sales Ready"
+          successMessage="Utility sales downloaded successfully."
+          idPrefix="download-utility"
+        />
+      )}
       {mobileDetail && (
         <ResponsiveDetailModal
           title={mobileDetail.title}

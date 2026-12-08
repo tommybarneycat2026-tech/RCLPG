@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import ModalOverlay from './ModalOverlay';
+import DownloadBranchSelect, { getDefaultDownloadBranch } from './DownloadBranchSelect';
 import { getManilaYear } from '../utils/dates';
 
 const PERIODS = [
@@ -15,8 +17,10 @@ const PERIODS = [
   { value: 'custom', label: 'Custom Date Range' },
 ];
 
-export default function DownloadCreditLogModal({ onClose }) {
+export default function DownloadCreditLogModal({ onClose, initialBranchId = '' }) {
   const { showToast } = useToast();
+  const { isAdministrator, selectedBranchId } = useAuth();
+  const [branchId, setBranchId] = useState(() => getDefaultDownloadBranch(initialBranchId, selectedBranchId));
   const [period, setPeriod] = useState('daily');
   const [monthValue, setMonthValue] = useState('');
   const [yearValue, setYearValue] = useState(String(getManilaYear()));
@@ -29,6 +33,7 @@ export default function DownloadCreditLogModal({ onClose }) {
     try {
       setLoading(true);
       const params = { period };
+      if (isAdministrator) params.branchId = branchId;
 
       if (period === 'monthly') {
         if (!monthValue) {
@@ -68,7 +73,11 @@ export default function DownloadCreditLogModal({ onClose }) {
       }
 
       if (period === 'first_half' || period === 'second_half') {
-        params.startDate = yearValue ? `${yearValue}-01-01` : '';
+        if (!yearValue) {
+          showToast('Year Required', 'Please select a year.', 'error');
+          return;
+        }
+        params.startDate = `${yearValue}-01-01`;
       }
 
       const { blob, filename } = await api.downloadCreditLog(params);
@@ -93,6 +102,14 @@ export default function DownloadCreditLogModal({ onClose }) {
         <h2 id="download-credit-title" className="text-lg font-bold text-slate-900">Download Credit Log</h2>
         <p className="text-xs text-slate-500">Export the credit register to PDF for the selected period.</p>
 
+        <DownloadBranchSelect
+          id="credit-branch"
+          value={branchId}
+          onChange={setBranchId}
+          labelClass="block text-xs font-bold uppercase text-slate-500 mb-1"
+          fieldClass="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
+        />
+
         <fieldset className="space-y-2">
           <legend className="sr-only">Report period</legend>
           {PERIODS.map((item) => (
@@ -116,7 +133,7 @@ export default function DownloadCreditLogModal({ onClose }) {
           </div>
         )}
 
-        {period === 'yearly' && (
+        {(period === 'yearly' || period === 'first_half' || period === 'second_half') && (
           <div>
             <label htmlFor="credit-year" className="block text-xs font-bold uppercase text-slate-500 mb-1">Year</label>
             <input id="credit-year" type="number" min="2000" max="2100" value={yearValue} onChange={(e) => setYearValue(e.target.value)} className="w-full text-sm p-2.5 border border-slate-200 rounded-xl" />

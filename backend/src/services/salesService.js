@@ -577,18 +577,13 @@ async function applySaleStockEffect(
       }
       await productService.adjustStock(productId, -quantity, client, branchId);
 
+      // The empty tank on a Purchase Tank sale is only a pricing reference:
+      // its stock is neither checked nor deducted, only the filled tank is.
       if (emptyTankProductId) {
-        const emptyTank = await productService.getProductById(emptyTankProductId, client);
+        const emptyTank = await productService.getProductById(emptyTankProductId, client, branchId);
         if (!emptyTank) {
           throw new AppError("Selected empty tank is unavailable", 400);
         }
-        if (quantity > emptyTank.stock_quantity) {
-          throw new AppError(
-            `Insufficient empty tank stock. Available: ${emptyTank.stock_quantity}, requested: ${quantity}`,
-            400,
-          );
-        }
-        await productService.adjustStock(emptyTankProductId, -quantity, client, branchId);
       }
       return null;
     }
@@ -623,14 +618,8 @@ async function applySaleStockEffect(
 // same rule deleteSale already relied on: a swap sale restores via
 // reverseTankSwap, a direct sale simply restores the deducted stock.
 async function reverseSaleStockEffect(existingSale, client) {
-  if (existingSale.is_purchased_tank && existingSale.empty_tank_product_id) {
-    await productService.adjustStock(
-      existingSale.empty_tank_product_id,
-      existingSale.sale_quantity,
-      client,
-    );
-  }
-
+  // Purchase Tank sales never deduct empty tank stock (pricing reference
+  // only), so there is no empty tank stock to restore here.
   if (existingSale.lpg_tank_variant) {
     await productService.reverseTankSwap(
       {
@@ -706,6 +695,7 @@ export async function createSale(payload) {
           barangayCode: payload.barangayCode,
         },
         payload.branchId || effectiveBranchId,
+        client,
       );
     } else if (
       payload.customerId &&
@@ -777,7 +767,9 @@ export async function createSale(payload) {
   }
 }
 
-export async function updateSale(saleId, payload) {
+// branchId: when set (staff), the sale must belong to that branch. Null means
+// administrator access with no branch restriction.
+export async function updateSale(saleId, payload, branchId = null) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -786,20 +778,28 @@ export async function updateSale(saleId, payload) {
       payload.is_purchased_tank ?? payload.purchaseTank ?? false;
 
     const existing = await getSaleById(saleId);
-    if (!existing) throw new AppError("Sale not found", 404);
+    // Report another branch's sale as not found rather than revealing it.
+    if (!existing || (branchId && String(existing.branch_id) !== String(branchId))) {
+      throw new AppError("Sale not found", 404);
+    }
     if (["Archived", "Dropped"].includes(existing.status)) {
       throw new AppError("Cannot modify deleted sale", 400);
     }
 
-    await customerService.updateCustomer(existing.customer_id, {
-      name: payload.customerName,
-      location: payload.location,
-      phoneNumber: payload.phoneNumber,
-      provinceCode: payload.provinceCode,
-      municipalityCode: payload.municipalityCode,
-      barangayCode: payload.barangayCode,
-      streetAddress: payload.streetAddress,
-    });
+    await customerService.updateCustomer(
+      existing.customer_id,
+      {
+        name: payload.customerName,
+        location: payload.location,
+        phoneNumber: payload.phoneNumber,
+        provinceCode: payload.provinceCode,
+        municipalityCode: payload.municipalityCode,
+        barangayCode: payload.barangayCode,
+        streetAddress: payload.streetAddress,
+      },
+      existing.branch_id,
+      client,
+    );
 
     const stockEffectChanged =
       payload.productId !== existing.product_id ||
@@ -819,6 +819,8 @@ export async function updateSale(saleId, payload) {
           lpgTankVariant: payload.lpgTankVariant,
           purchaseTank: isPurchasedTank,
           emptyTankProductId: payload.emptyTankProductId || null,
+          // Re-apply stock against the sale's own branch inventory.
+          branchId: existing.branch_id,
         },
         client,
       );

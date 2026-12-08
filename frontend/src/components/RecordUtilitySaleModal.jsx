@@ -79,7 +79,9 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
       footer={
         <>
           <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>Cancel</button>
-          <button type="submit" form="utility-sale-form" disabled={saving} className={modalSuccessButtonClass}>{saving ? "Saving..." : "Save"}</button>
+          <button type="submit" form="utility-sale-form" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+            {saving ? "Saving..." : "Save"}
+          </button>
         </>
       }
     >

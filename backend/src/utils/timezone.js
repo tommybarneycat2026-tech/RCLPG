@@ -7,9 +7,14 @@ export const SQL_TODAY = `(NOW() AT TIME ZONE '${APP_TIMEZONE}')::date`;
 /** SQL expression for the current timestamp in Asia/Manila. */
 export const SQL_NOW = `(NOW() AT TIME ZONE '${APP_TIMEZONE}')`;
 
-/** Convert a timestamptz/timestamp SQL expression to a Manila calendar date. */
+/**
+ * Convert a timestamptz (or date) SQL expression to a Manila calendar date.
+ * The sales, credit, and utility date columns are timestamptz, so a single
+ * AT TIME ZONE yields Manila wall-clock time. (The previous double conversion
+ * via UTC pushed records made between 00:00 and 08:00 Manila to the prior day.)
+ */
 export function sqlManilaDate(columnExpr) {
-  return `((${columnExpr} AT TIME ZONE 'UTC') AT TIME ZONE '${APP_TIMEZONE}')::date`;
+  return `(${columnExpr} AT TIME ZONE '${APP_TIMEZONE}')::date`;
 }
 
 /** Start of the current week (Monday) in Manila as a date expression. */

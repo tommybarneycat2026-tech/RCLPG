@@ -1,24 +1,29 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import LoadingSpinner from '../components/LoadingSpinner';
-import ResponsiveDetailModal from '../components/ResponsiveDetailModal';
 import PasswordField, { MaskedPasswordField, ProfileField } from '../components/PasswordField';
 import ViewUserModal from '../components/ViewUserModal';
 import AddMemberModal from '../components/AddMemberModal';
+import TablePagination from '../components/TablePagination';
 import BranchesPage from './BranchesPage';
 import useIsMobile from '../hooks/useIsMobile';
 import { isAdministratorRole } from '../utils/roles';
 import { formatRoleLabel } from '../utils/roles';
 import { subscribeRealtime } from '../utils/realtime';
 
+const STAFF_PAGE_SIZE = 10;
+
 export default function AdminProfilePage() {
-  const { refreshAdmin } = useAuth();
+  const { refreshAdmin, logout } = useAuth();
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const [profile, setProfile] = useState(null);
   const [users, setUsers] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
+  const [usersPage, setUsersPage] = useState(1);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [usersLoading, setUsersLoading] = useState(true);
@@ -26,7 +31,8 @@ export default function AdminProfilePage() {
   const [saving, setSaving] = useState(false);
   const [viewUserId, setViewUserId] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [mobileDetail, setMobileDetail] = useState(null);
+  const [branchesRefreshKey, setBranchesRefreshKey] = useState(0);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const isMobile = useIsMobile();
   const [form, setForm] = useState({
     name: '',
@@ -79,6 +85,15 @@ export default function AdminProfilePage() {
   }, [loadUsers]);
 
   useEffect(() => {
+    setUsersPage(1);
+  }, [showArchived]);
+
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(users.length / STAFF_PAGE_SIZE));
+    setUsersPage((current) => Math.min(current, lastPage));
+  }, [users.length]);
+
+  useEffect(() => {
     const unsubscribeAdmin = subscribeRealtime('admin:changed', () => {
       loadUsers();
       loadProfile();
@@ -117,6 +132,21 @@ export default function AdminProfilePage() {
     }
   };
 
+  useEffect(() => {
+    if (!showLogoutConfirm) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowLogoutConfirm(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showLogoutConfirm]);
+
+  const handleLogout = () => {
+    setShowLogoutConfirm(false);
+    logout();
+    navigate('/login');
+  };
+
   const handleCancelEdit = () => {
     setEditing(false);
     setForm({
@@ -128,30 +158,28 @@ export default function AdminProfilePage() {
     });
   };
 
-  const openUserDetails = (user) => {
-    setMobileDetail({
-      title: 'Staff Details',
-      details: [
-        { label: 'Full Name', value: user.name },
-        { label: 'Username', value: user.username },
-        { label: 'Email', value: user.email || '—' },
-        { label: 'Phone Number', value: user.phoneNumber || '—' },
-        { label: 'Role', value: formatRoleLabel(user.role) },
-      ],
-      footer: (
-        <button
-          type="button"
-          onClick={() => {
-            setMobileDetail(null);
-            setViewUserId(user.adminId);
-          }}
-          className="rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white"
-        >
-          View Profile
-        </button>
-      ),
-    });
-  };
+  const usersTotalPages = Math.max(1, Math.ceil(users.length / STAFF_PAGE_SIZE));
+  const pagedUsers = users.slice((usersPage - 1) * STAFF_PAGE_SIZE, usersPage * STAFF_PAGE_SIZE);
+
+  const getUserBranchLabel = (user) =>
+    user.branchName || (isAdministratorRole(user.role) ? 'All Branches' : '—');
+
+  const logoutButton = (
+    <div className="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:justify-end gap-2">
+      <button
+        type="button"
+        onClick={() => setShowLogoutConfirm(true)}
+        className="w-full sm:w-auto self-start inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-slate-800 hover:bg-slate-900 transition"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
+        Logout
+      </button>
+    </div>
+  );
 
   if (loading && !profile) {
     return <LoadingSpinner label="Loading admin profile" />;
@@ -165,36 +193,28 @@ export default function AdminProfilePage() {
             <h1 className="text-2xl font-black text-slate-900">Administrator Profile</h1>
             <p className="text-sm text-slate-500 mt-1">Manage your account details and staff users.</p>
           </div>
-          {!editing ? (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="self-start px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700"
-            >
-              Edit Profile
-            </button>
-          ) : (
-            <div className="flex gap-2 self-start">
-              <button
-                type="button"
-                onClick={handleCancelEdit}
-                className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveProfile}
-                disabled={saving}
-                className="px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
-              >
-                {saving ? 'Saving…' : 'Save Profile'}
-              </button>
-            </div>
-          )}
+          {!isMobile && logoutButton}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex flex-col md:flex-row gap-6">
+          <div className="flex flex-col items-center md:w-64 shrink-0">
+            <div className="flex h-44 w-44 md:h-52 md:w-52 items-center justify-center rounded-full bg-red-50 border-4 border-white shadow-md ring-1 ring-slate-200">
+              <svg
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                className="h-28 w-28 md:h-36 md:w-36 text-red-600"
+                aria-hidden="true"
+              >
+                <path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm0 2c-4.42 0-8 2.24-8 5v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1c0-2.76-3.58-5-8-5Z" />
+              </svg>
+            </div>
+            <p className="mt-4 text-center text-lg font-black text-slate-900 break-words">{profile?.name || '—'}</p>
+            <span className="mt-1 inline-flex rounded-lg bg-red-50 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-red-600">
+              {formatRoleLabel(profile?.role)}
+            </span>
+          </div>
+
+        <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4 content-start">
           {editing ? (
             <>
               <ProfileField label="Full Name" htmlFor="admin-name">
@@ -250,11 +270,41 @@ export default function AdminProfilePage() {
               <ProfileField label="Email" value={profile?.email} htmlFor="admin-email-ro" />
               <ProfileField label="Phone Number" value={profile?.phoneNumber} htmlFor="admin-phone-ro" />
               <ProfileField label="Role" value={formatRoleLabel(profile?.role)} htmlFor="admin-role-ro" />
-              <div className="md:col-span-2">
-                <MaskedPasswordField id="admin-password-ro" />
-              </div>
+              <MaskedPasswordField id="admin-password-ro" />
             </>
           )}
+        </div>
+        </div>
+
+        <div className="mt-6 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:justify-end gap-2">
+          {!editing ? (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 transition"
+            >
+              Edit Profile
+            </button>
+          ) : (
+            <div className="flex w-full sm:w-auto gap-2">
+              <button
+                type="button"
+                onClick={handleCancelEdit}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveProfile}
+                disabled={saving}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save Profile'}
+              </button>
+            </div>
+          )}
+          {isMobile && logoutButton}
         </div>
       </section>
 
@@ -283,29 +333,34 @@ export default function AdminProfilePage() {
               <button
                 type="button"
                 onClick={() => setShowAddModal(true)}
-                className="self-start px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700"
+                className="self-start px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700"
               >
+                <div className="flex items-center justify-center gap-2">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                    <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                </svg> 
                 Add Member
+                </div>
               </button>
             )}
           </div>
         </div>
 
         {isMobile ? (
-          <div className="space-y-2 p-4">
+          <div className="divide-y divide-slate-200">
             {usersLoading ? (
-              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">Loading staff list…</p>
+              <p className="p-4 text-center text-sm text-slate-400">Loading staff list…</p>
             ) : usersError ? (
-              <p className="rounded-xl border border-dashed border-red-200 p-4 text-center text-sm text-red-500">{usersError}</p>
+              <p className="p-4 text-center text-sm text-red-500">{usersError}</p>
             ) : users.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">No {showArchived ? 'archived' : 'active'} staff found.</p>
+              <p className="p-4 text-center text-sm text-slate-400">No {showArchived ? 'archived' : 'active'} staff found.</p>
             ) : (
-              users.map((user) => (
+              pagedUsers.map((user) => (
                 <button
                   key={user.adminId}
                   type="button"
-                  onClick={() => openUserDetails(user)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                  onClick={() => setViewUserId(user.adminId)}
+                  className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-slate-800">{user.name}</span>
@@ -313,7 +368,10 @@ export default function AdminProfilePage() {
                       {formatRoleLabel(user.role)}
                     </span>
                   </div>
-                  <p className="mt-2 text-[11px] text-slate-500">{user.username}</p>
+                  <div className="mt-2 flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-slate-500">{user.username}</span>
+                    <span className="font-bold text-green-600">{getUserBranchLabel(user)}</span>
+                  </div>
                 </button>
               ))
             )}
@@ -321,55 +379,47 @@ export default function AdminProfilePage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+              <thead className="bg-red-600 text-left text-xs font-bold uppercase tracking-wide text-white">
                 <tr>
                   <th className="px-4 py-3">Full Name</th>
                   <th className="px-4 py-3">Username</th>
-                  <th className="px-4 py-3">Email</th>
-                  <th className="px-4 py-3">Phone Number</th>
+                  <th className="px-4 py-3">Branch</th>
                   <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {usersLoading ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
                       Loading staff list…
                     </td>
                   </tr>
                 ) : usersError ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-red-500">
+                    <td colSpan={4} className="px-4 py-8 text-center text-red-500">
                       {usersError}
                     </td>
                   </tr>
                 ) : users.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
                       No {showArchived ? 'archived' : 'active'} staff found.
                     </td>
                   </tr>
                 ) : (
-                  users.map((user) => (
-                    <tr key={user.adminId} className="hover:bg-slate-50/80">
+                  pagedUsers.map((user) => (
+                    <tr
+                      key={user.adminId}
+                      onClick={() => setViewUserId(user.adminId)}
+                      className="cursor-pointer hover:bg-slate-50/80"
+                    >
                       <td className="px-4 py-3 font-semibold text-slate-900">{user.name}</td>
                       <td className="px-4 py-3 text-slate-600">{user.username}</td>
-                      <td className="px-4 py-3 text-slate-600">{user.email || '—'}</td>
-                      <td className="px-4 py-3 text-slate-600">{user.phoneNumber || '—'}</td>
+                      <td className="px-4 py-3 font-semibold text-green-600">{getUserBranchLabel(user)}</td>
                       <td className="px-4 py-3">
                         <span className="inline-flex px-2 py-0.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700">
                           {formatRoleLabel(user.role)}
                         </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setViewUserId(user.adminId)}
-                          className="text-xs font-bold text-red-600 hover:text-red-700 px-3 py-1.5 rounded-lg hover:bg-red-50"
-                        >
-                          View
-                        </button>
                       </td>
                     </tr>
                   ))
@@ -378,31 +428,77 @@ export default function AdminProfilePage() {
             </table>
           </div>
         )}
+
+        {!usersLoading && !usersError && (
+          <TablePagination
+            page={usersPage}
+            totalPages={usersTotalPages}
+            totalItems={users.length}
+            pageSize={STAFF_PAGE_SIZE}
+            onPageChange={setUsersPage}
+          />
+        )}
       </section>
 
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
-        <h2 className="text-lg font-black text-slate-900 mb-4">Branches</h2>
-        <BranchesPage embedded />
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <BranchesPage embedded refreshKey={branchesRefreshKey} onChanged={loadUsers} />
       </section>
 
-      {mobileDetail && (
-        <ResponsiveDetailModal
-          title={mobileDetail.title}
-          onClose={() => setMobileDetail(null)}
-          details={mobileDetail.details}
-          footer={mobileDetail.footer}
-        />
-      )}
 
       {viewUserId && (
         <ViewUserModal
           userId={viewUserId}
+          branchName={users.find((u) => u.adminId === viewUserId)?.branchName || null}
           onClose={() => setViewUserId(null)}
           onUpdated={() => {
             loadUsers();
             loadProfile();
+            setBranchesRefreshKey((k) => k + 1);
           }}
         />
+      )}
+      {showLogoutConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setShowLogoutConfirm(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-confirm-title"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col items-center text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+              </div>
+              <h2 id="logout-confirm-title" className="mt-4 text-lg font-black text-slate-900">Log out?</h2>
+              <p className="mt-1 text-sm text-slate-500">Are you sure you want to log out of the RCLPG Portal?</p>
+            </div>
+            <div className="mt-6 flex flex-col-reverse sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => setShowLogoutConfirm(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                autoFocus
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700"
+              >
+                Logout
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {showAddModal && (
         <AddMemberModal
@@ -410,6 +506,7 @@ export default function AdminProfilePage() {
           onCreated={() => {
             setShowAddModal(false);
             loadUsers();
+            setBranchesRefreshKey((k) => k + 1);
           }}
         />
       )}

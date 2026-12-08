@@ -26,6 +26,7 @@ import {
 } from "recharts";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
+import { useAuth } from "../context/AuthContext";
 import { formatProductMixLabel } from "../utils/productMix.js";
 import DownloadSalesReportModal from "./DownloadSalesReportModal";
 
@@ -205,23 +206,39 @@ function SegmentBlock({ title, items, valueKey = "revenue" }) {
   );
 }
 
+const SALE_TYPE_OPTIONS = [
+  { value: "all", label: "All Sale" },
+  { value: "lpg", label: "LPG Sale" },
+  { value: "utility", label: "Utility Sale" },
+];
+
+const formatChartDateTick = (date) =>
+  formatDateLocale(date, "en-PH", { month: "short", day: "numeric" });
+
 export default function SalesReportSection({ refreshKey = 0 }) {
   const { showToast } = useToast();
+  const { branches, selectedBranchId } = useAuth();
   const [quickFilter, setQuickFilter] = useState("today");
+  const [branchFilter, setBranchFilter] = useState(selectedBranchId || "all");
+  const [saleType, setSaleType] = useState("all");
   const [dateRange, setDateRange] = useState([null, null]);
   const [singleDate, setSingleDate] = useState(null);
   const [report, setReport] = useState(null);
   const [dailyMetrics, setDailyMetrics] = useState([]);
+  const [utilityReport, setUtilityReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
   const requestIdRef = useRef(0);
+  const showLpg = saleType !== "utility";
+  const showUtility = saleType !== "lpg";
 
   const loadReport = useCallback(async () => {
     const requestId = ++requestIdRef.current;
     try {
       setLoading(true);
-      const params = {};
+      const params = { branchId: branchFilter || "all" };
 
       if (quickFilter === "single") {
         if (!singleDate) {
@@ -244,15 +261,19 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         params.quickFilter = quickFilter;
       }
 
-      const [reportRes, metricsRes] = await Promise.all([
-        api.getSalesReport(params),
-        api.getDailyMetrics(params),
+      // Only request the data the selected Sale Type needs.
+      const [reportRes, metricsRes, utilityRes] = await Promise.all([
+        showLpg ? api.getSalesReport(params) : null,
+        showLpg ? api.getDailyMetrics(params) : null,
+        showUtility ? api.getUtilitySalesReport(params) : null,
       ]);
 
       if (requestId !== requestIdRef.current) return;
 
-      setReport(reportRes.data);
-      setDailyMetrics(metricsRes.data);
+      setReport(reportRes?.data ?? null);
+      setDailyMetrics(metricsRes?.data ?? []);
+      setUtilityReport(utilityRes?.data ?? null);
+      setHasLoaded(true);
     } catch (err) {
       if (requestId === requestIdRef.current) {
         showToast("Report Failed", err.message, "error");
@@ -262,15 +283,26 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         setLoading(false);
       }
     }
-  }, [quickFilter, singleDate, dateRange, showToast]);
+  }, [quickFilter, singleDate, dateRange, branchFilter, showLpg, showUtility, showToast]);
 
   useEffect(() => {
     loadReport();
-  }, [loadReport, refreshKey]); 
-
+  }, [loadReport, refreshKey]);
 
   const summary = report?.summary;
   const brandMetrics = report?.brandMetrics || [];
+  const utilitySummary = utilityReport?.summary;
+  const utilityDailyMetrics = utilityReport?.dailyMetrics || [];
+
+  // "All Sale" adds utility figures to the LPG totals. Expenses are already
+  // deducted once in the LPG net income, so only the utility gross profit
+  // (revenue - cost) is added to avoid subtracting expenses twice.
+  const lpgRevenue = Number(summary?.totalSalesRevenue ?? summary?.grossIncome ?? 0);
+  const lpgNetIncome = Number(summary?.netIncomeQualified ?? 0);
+  const utilityRevenue = Number(utilitySummary?.totalSalesRevenue ?? 0);
+  const utilityGrossProfit = Number(utilitySummary?.grossProfit ?? 0);
+  const combinedRevenue = lpgRevenue + utilityRevenue;
+  const combinedNetIncome = lpgNetIncome + utilityGrossProfit;
 
   return (
     <section
@@ -305,9 +337,24 @@ export default function SalesReportSection({ refreshKey = 0 }) {
             { value: "first_half", label: "First Half (Jan–Jun)" },
             { value: "second_half", label: "Second Half (Jul–Dec)" },
             { value: "year", label: "This Year" },
-              { value: "single", label: "Custom Date" },
-              { value: "custom", label: "Custom Date Range" },
-            ]}
+            { value: "single", label: "Custom Date" },
+            { value: "custom", label: "Custom Date Range" },
+          ]}
+        />
+        <Select
+          label="Branch"
+          value={branchFilter}
+          onChange={(v) => setBranchFilter(v || "all")}
+          data={[
+            { value: "all", label: "All Branches" },
+            ...branches.map((branch) => ({ value: String(branch.branch_id), label: branch.name })),
+          ]}
+        />
+        <Select
+          label="Sale Type"
+          value={saleType}
+          onChange={(v) => setSaleType(v || "all")}
+          data={SALE_TYPE_OPTIONS}
         />
         {quickFilter === "custom" && (
           <DatePickerInput
@@ -331,26 +378,58 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         )}
       </div>
 
-      {loading && !report ? (
+      {loading && !hasLoaded ? (
         <Text c="dimmed" ta="center" py="xl">
           Loading sales report...
         </Text>
       ) : (
         <>
+          {saleType === "utility" ? (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+              <MetricCard
+                label="Total Sales Revenue"
+                value={formatCurrency(utilityRevenue)}
+                icon={<GrossIncomeIcon />}
+                tone="text-emerald-600"
+                formula={utilitySummary?.totalSalesRevenueFormula}
+              />
+              <MetricCard
+                label="Net Income"
+                value={formatCurrency(utilitySummary?.netIncome)}
+                icon={<NetIncomeIcon />}
+                tone="text-cyan-600"
+                formula={utilitySummary?.netIncomeFormula}
+              />
+              <MetricCard
+                label="Total Expenses"
+                value={formatCurrency(utilitySummary?.totalExpenses)}
+                icon={<ExpensesIcon />}
+                tone="text-red-600"
+              />
+            </SimpleGrid>
+          ) : (
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="md">
             <MetricCard
               label="Total Sales Revenue"
-              value={formatCurrency(summary?.totalSalesRevenue ?? summary?.grossIncome)}
+              value={formatCurrency(saleType === "all" ? combinedRevenue : lpgRevenue)}
               icon={<GrossIncomeIcon />}
               tone="text-emerald-600"
-              formula={summary?.totalSalesRevenueFormula ?? summary?.grossIncomeFormula}
+              formula={
+                saleType === "all"
+                  ? `LPG ${formatCurrency(lpgRevenue)} + Utility ${formatCurrency(utilityRevenue)}`
+                  : summary?.totalSalesRevenueFormula ?? summary?.grossIncomeFormula
+              }
             />
             <MetricCard
               label="Total Net Income"
-              value={formatCurrency(summary?.netIncomeQualified)}
+              value={formatCurrency(saleType === "all" ? combinedNetIncome : lpgNetIncome)}
               icon={<NetIncomeIcon />}
               tone="text-cyan-600"
-              formula={summary?.netIncomeQualifiedFormula}
+              formula={
+                saleType === "all"
+                  ? `LPG ${formatCurrency(lpgNetIncome)} + Utility profit ${formatCurrency(utilityGrossProfit)}`
+                  : summary?.netIncomeQualifiedFormula
+              }
             />
             <MetricCard
               label="Fully Paid Net Income"
@@ -386,63 +465,14 @@ export default function SalesReportSection({ refreshKey = 0 }) {
               tone="text-slate-700"
             />
           </SimpleGrid>
+          )}
 
           <div>
             <Title order={4} mb="md">
               Sales Trends
             </Title>
+            {showLpg && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
-              <Card withBorder padding="md" radius="md">
-                <Text fw={700} mb="md">
-                  Orders & Volume Sold
-                </Text>
-                <ResponsiveContainer width="100%" height={300}>
-                  <LineChart data={dailyMetrics}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis
-                      dataKey="date"
-                      tick={{ fontSize: 12 }}
-                      tickFormatter={(date) =>
-                        formatDateLocale(date, "en-PH", {
-                          month: "short",
-                          day: "numeric",
-                        })
-                      }
-                    />
-                    <YAxis yAxisId="left" />
-                    <YAxis yAxisId="right" orientation="right" />
-                    <Tooltip
-                      formatter={(value, name) => {
-                        if (name === "orders") return [value, "Orders"];
-                        if (name === "volumeKg")
-                          return [value.toLocaleString(), "Volume (kg)"];
-                        return [value, name];
-                      }}
-                      labelFormatter={(label) => formatDateLocale(label)}
-                    />
-                    <Legend />
-                    <Line
-                      yAxisId="left"
-                      type="monotone"
-                      dataKey="orders"
-                      stroke="#3b82f6"
-                      strokeWidth={2}
-                      dot={{ r: 4 }}
-                      name="Orders"
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="volumeKg"
-                      stroke="#ef4444"
-                      strokeWidth={2}
-                      dot={{ r: 4 }}
-                      name="Volume (kg)"
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </Card>
-
               <Card withBorder padding="md" radius="md">
                 <Text fw={700} mb="md">
                   Income Analysis
@@ -509,9 +539,7 @@ export default function SalesReportSection({ refreshKey = 0 }) {
                   </LineChart>
                 </ResponsiveContainer>
               </Card>
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 mb-6">
               <Card withBorder padding="md" radius="md">
                 <Text fw={700} mb="md">
                   Metrics Comparison
@@ -567,8 +595,98 @@ export default function SalesReportSection({ refreshKey = 0 }) {
                 </ResponsiveContainer>
               </Card>
             </div>
+            )}
+
+            {showUtility && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
+              <Card withBorder padding="md" radius="md">
+                <Text fw={700} mb="md">
+                  Utility Income Analysis
+                </Text>
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={utilityDailyMetrics}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 12 }}
+                      tickFormatter={formatChartDateTick}
+                    />
+                    <YAxis />
+                    <Tooltip
+                      formatter={(value) => formatCurrency(value)}
+                      labelFormatter={(label) => formatDateLocale(label)}
+                    />
+                    <Legend />
+                    <Line
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#10b981"
+                      strokeWidth={2}
+                      dot={{ r: 4 }}
+                      name="Utility Sales Revenue"
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="totalExpenses"
+                      stroke="#ef4444"
+                      strokeWidth={2}
+                      dot={{ r: 4 }}
+                      name="Expenses"
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="netIncome"
+                      stroke="#8b5cf6"
+                      strokeWidth={2}
+                      dot={{ r: 4 }}
+                      name="Net Income"
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </Card>
+
+              <Card withBorder padding="md" radius="md">
+                <Text fw={700} mb="md">
+                  Utility Metrics Comparison
+                </Text>
+                <ResponsiveContainer width="100%" height={300}>
+                  <BarChart data={utilityDailyMetrics}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="date"
+                      tick={{ fontSize: 12 }}
+                      tickFormatter={formatChartDateTick}
+                    />
+                    <YAxis />
+                    <Tooltip
+                      formatter={(value) => formatCurrency(value)}
+                      labelFormatter={(label) => formatDateLocale(label)}
+                    />
+                    <Legend itemSorter={null} />
+                    <Bar
+                      dataKey="revenue"
+                      fill="#10b981"
+                      name="Utility Sales Revenue"
+                    />
+                    <Bar
+                      dataKey="cost"
+                      fill="#94a3b8"
+                      name="Cost of Goods"
+                    />
+                    <Bar
+                      dataKey="grossProfit"
+                      fill="#498CE4"
+                      name="Gross Profit"
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </Card>
+            </div>
+            )}
           </div>
 
+          {showLpg && (
+          <>
           <div>
             <Title order={4} mb="md">
               LPG Business Metrics
@@ -668,6 +786,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
               )}
             </Card>
           </div>
+          </>
+          )}
         </>
       )}
 

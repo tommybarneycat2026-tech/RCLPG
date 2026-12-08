@@ -241,8 +241,7 @@ export default function SaleForm({
         (product) =>
           product.status === "Empty Cylinder" &&
           product.brand === brand &&
-          Number(product.weight_class) === Number(selectedWeight) &&
-          Number(product.stock_quantity) > 0,
+          Number(product.weight_class) === Number(selectedWeight),
       )
       .sort(
         (left, right) =>
@@ -338,11 +337,14 @@ export default function SaleForm({
       return;
     }
 
-    if (
-      selectedEmptyTankId &&
-      !emptyTankOptions.some((product) => product.product_id === selectedEmptyTankId)
-    ) {
-      setSelectedEmptyTankId("");
+    // Default to the first (oldest, in-stock) matching empty tank so the
+    // Unit Price immediately reflects Filled + Empty pricing when Purchase
+    // Tank is checked. Also re-pick when the current choice is no longer valid.
+    const isCurrentValid = emptyTankOptions.some(
+      (product) => product.product_id === selectedEmptyTankId,
+    );
+    if (!isCurrentValid) {
+      setSelectedEmptyTankId(emptyTankOptions[0]?.product_id || "");
     }
   }, [brand, emptyTankOptions, purchaseTank, selectedEmptyTankId, selectedWeight]);
 
@@ -494,21 +496,15 @@ export default function SaleForm({
               className={modalDisabledFieldClass}
             />
           ) : (
-            <select
+            <input
               id="sale-branch"
-              value={branchId}
-              onChange={(event) => {
-                setBranchId(event.target.value);
-                onBranchChange?.(event.target.value);
-              }}
-              required
-              className={modalFieldClass}
-            >
-              <option value="">Select Branch</option>
-              {branches.map((branch) => (
-                <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
-              ))}
-            </select>
+              value={branches.find((branch) => branch.branch_id === selectedBranchId)?.name || ""}
+              placeholder="No branch selected"
+              readOnly
+              disabled
+              tabIndex={-1}
+              className={modalDisabledFieldClass}
+            />
           )}
         </div>
 
@@ -586,19 +582,9 @@ export default function SaleForm({
         {mode === "new" ? (
           <LocationSelect value={locationValue} onChange={setLocationValue} />
         ) : (
-          <div>
-            {mode === "existing" && !locationValue.provinceCode && location && (
-              <p className="mb-2 text-sm text-slate-600">
-                <strong>Current location:</strong> {location}
-              </p>
-            )}
-            <LocationSelect
-              value={locationValue}
-              onChange={setLocationValue}
-              disabled={mode === "existing"}
-              required={mode === "new"}
-            />
-          </div>
+          <p className="text-sm text-slate-600">
+            <strong>Current Location:</strong> {location || "-"}
+          </p>
         )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -781,22 +767,6 @@ export default function SaleForm({
 
               {selectedEmptyTank && (
                 <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      Empty Tank Initial Price
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-slate-800">
-                      {formatCurrency(emptyTankInitialPrice)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                      Filled Tank Initial Price
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-slate-800">
-                      {formatCurrency(filledTankInitialPrice)}
-                    </p>
-                  </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
                       Empty Tank Unit Price

@@ -9,7 +9,7 @@ router.use(authenticate);
 router.get('/purchase-insights', ...customerController.getPurchaseInsights, validate);
 router.get('/export', ...customerController.downloadCustomerList, validate);
 router.get('/', ...customerController.listCustomers, validate);
-router.post('/', requireAdministrator, ...customerController.createCustomer, validate);
+router.post('/', ...customerController.createCustomer, validate);
 router.put('/:customerId', requireAdministrator, ...customerController.updateCustomer, validate);
 router.patch('/:customerId/archive', requireAdministrator, ...customerController.archiveCustomer, validate);
 

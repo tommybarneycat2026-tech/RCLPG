@@ -24,6 +24,12 @@ router.get(
   validate,
 );
 router.get(
+  "/utility-report",
+  requireAdministrator,
+  ...dashboardController.getUtilitySalesReport,
+  validate,
+);
+router.get(
   "/export",
   requireAdministrator,
   ...dashboardController.exportReport,

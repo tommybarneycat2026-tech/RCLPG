@@ -69,10 +69,14 @@ export default function BrandInventoryOverview({ refreshKey = 0 }) {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
             {brands.map((brand) => {
-              const data = overview.find((b) => b.brand === brand) || {
-                total_filled: 0,
-                total_empty: 0,
-                total_combined: 0,
+              const found = overview.find((b) => b.brand === brand) || {};
+              const totalFilled = Number(found.total_filled || 0);
+              const totalEmpty = Number(found.total_empty || 0);
+              const data = {
+                total_filled: totalFilled,
+                total_empty: totalEmpty,
+                // The API returns only filled/empty totals; combine them here.
+                total_combined: totalFilled + totalEmpty,
               };
               return (
                 <article key={brand} className="rounded-xl border border-slate-200 p-4 bg-gradient-to-br from-white to-slate-50 shadow-sm">

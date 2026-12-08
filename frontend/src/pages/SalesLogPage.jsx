@@ -9,6 +9,8 @@ import SaleForm from "../components/SaleForm";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
 import DownloadSalesLogModal from "../components/DownloadSalesLogModal";
+import DownloadPeriodModal from "../components/DownloadPeriodModal";
+import DownloadCustomerListModal from "../components/DownloadCustomerListModal";
 import Modal from "../components/Modal";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
 import { subscribeRealtime } from "../utils/realtime";
@@ -67,7 +69,8 @@ export default function SalesLogPage() {
   const expenseSearchFilter = useDebounce(expenseSearchInput, 300);
   const [expensePage, setExpensePage] = useState(1);
   const [expensePagination, setExpensePagination] = useState({ page: 1, totalPages: 1 });
-  const [downloadExpenseLoading, setDownloadExpenseLoading] = useState(false);
+  const [expenseDownloadOpen, setExpenseDownloadOpen] = useState(false);
+  const [customerDownloadOpen, setCustomerDownloadOpen] = useState(false);
   const [sortConfig, setSortConfig] = useState({ field: "log_date", direction: "desc" });
   const [page, setPage] = useState(1);
   const [mobileDetail, setMobileDetail] = useState(null);
@@ -89,6 +92,10 @@ export default function SalesLogPage() {
     customer_type_id: "",
   });
   const [customerTypeFilter, setCustomerTypeFilter] = useState("");
+  // Admin-only Customer List branch filter; "" means all branches.
+  const [customerBranchFilter, setCustomerBranchFilter] = useState(
+    () => (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : ""),
+  );
   const [customerLocationFilter, setCustomerLocationFilter] = useState({
     provinceCode: "",
     municipalityCode: "",
@@ -224,10 +231,13 @@ export default function SalesLogPage() {
       if (salesSearchFilter) params.search = salesSearchFilter;
       if (dateFilter) params.dateFilter = dateFilter;
 
+      const customerParams = { includeArchived: String(showArchivedCustomers) };
+      if (selectedBranchId && selectedBranchId !== "all") customerParams.branchId = selectedBranchId;
+
       const [salesRes, productsRes, customersRes] = await Promise.all([
         api.getSales(params),
         api.getProducts({ allInstances: "true" }),
-        api.getCustomers({ includeArchived: String(showArchivedCustomers), ...(selectedBranchId && selectedBranchId !== "all" ? { branchId: selectedBranchId } : {}) }),
+        api.getCustomers(customerParams),
       ]);
       setSales(salesRes.data || []);
       setSalesPagination(salesRes.pagination || { page: 1, totalPages: 1, total: 0 });
@@ -263,40 +273,11 @@ export default function SalesLogPage() {
     }
   }, [expenseEndDate, expenseSingleDate, expenseFilter, expensePage, expenseStartDate, expenseBranchFilter, expenseCategoryFilter, showToast]);
 
-  const handleDownloadExpenses = async () => {
-    try {
-      setDownloadExpenseLoading(true);
-      if (expenseFilter === "custom" && (!expenseStartDate || !expenseEndDate)) {
-        showToast("Date Range Required", "Select both start and end dates.", "error");
-        return;
-      }
-
-      const params = {
-        period: expenseFilter,
-        format: "pdf",
-      };
-      if (expenseFilter === "custom") {
-        params.startDate = expenseStartDate;
-        params.endDate = expenseEndDate;
-      } else if (expenseFilter === "single") {
-        params.startDate = expenseSingleDate;
-      }
-      if (expenseBranchFilter !== "all") params.branchId = expenseBranchFilter;
-      if (expenseCategoryFilter !== "all") params.expense = expenseCategoryFilter;
-
-      const { blob, filename } = await api.downloadExpenseLog(params);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      link.click();
-      URL.revokeObjectURL(url);
-      showToast("Report Ready", "Expenses downloaded successfully.");
-    } catch (err) {
-      showToast("Download Failed", err.message, "error");
-    } finally {
-      setDownloadExpenseLoading(false);
-    }
+  // Period and Branch come from the download modal; the Expense filter carries over from the page.
+  const downloadExpenses = (modalParams) => {
+    const params = { ...modalParams, format: "pdf" };
+    if (expenseCategoryFilter !== "all") params.expense = expenseCategoryFilter;
+    return api.downloadExpenseLog(params);
   };
 
   useEffect(() => {
@@ -514,6 +495,8 @@ export default function SalesLogPage() {
         .some((value) => String(value).toLowerCase().includes(search));
       const matchesType = !customerTypeFilter
         || customer.customer_type_id === customerTypeFilter;
+      const matchesBranch = !isAdministrator || !customerBranchFilter
+        || customer.branch_id === customerBranchFilter;
 
       const matchesLocation = (!customerLocationFilter.provinceCode || customer.province_code === customerLocationFilter.provinceCode)
         && (!customerLocationFilter.municipalityCode || customer.municipality_code === customerLocationFilter.municipalityCode)
@@ -529,9 +512,9 @@ export default function SalesLogPage() {
           || (customerPurchaseFilter === "25_30" && daysSincePurchase >= 25 && daysSincePurchase <= 30)
         ));
 
-      return matchesSearch && matchesType && matchesLocation && matchesPurchase;
+      return matchesSearch && matchesType && matchesBranch && matchesLocation && matchesPurchase;
     });
-  }, [customers, customerSearchFilter, customerTypeFilter, customerLocationFilter, customerPurchaseFilter]);
+  }, [customers, customerSearchFilter, customerTypeFilter, customerBranchFilter, isAdministrator, customerLocationFilter, customerPurchaseFilter]);
 
   const sortedCustomers = useMemo(() => {
     const field = customerSort.field;
@@ -577,7 +560,12 @@ export default function SalesLogPage() {
 
   useEffect(() => {
     setCustomerPage(1);
-  }, [customerSearchFilter, showArchivedCustomers, customerTypeFilter, customerLocationFilter, customerPurchaseFilter]);
+  }, [customerSearchFilter, showArchivedCustomers, customerTypeFilter, customerBranchFilter, customerLocationFilter, customerPurchaseFilter]);
+
+  // Keep the admin Customer List branch filter in step with the header branch switcher.
+  useEffect(() => {
+    setCustomerBranchFilter(selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : "");
+  }, [selectedBranchId]);
 
   useEffect(() => {
     if (customerPage > customerTotalPages) {
@@ -694,7 +682,11 @@ export default function SalesLogPage() {
       limit: "100",
     };
     if (customerTypeFilter) customerParams.customerTypeId = customerTypeFilter;
-    if (selectedBranchId && selectedBranchId !== "all") customerParams.branchId = selectedBranchId;
+    if (isAdministrator) {
+      customerParams.branchId = customerBranchFilter || "all";
+    } else if (selectedBranchId && selectedBranchId !== "all") {
+      customerParams.branchId = selectedBranchId;
+    }
 
     api.getCustomers(customerParams)
       .then((res) => {
@@ -703,7 +695,7 @@ export default function SalesLogPage() {
       .catch((err) => {
         showToast("Failed to load customers", err.message, "error");
       });
-  }, [showArchivedCustomers, customerTypeFilter, selectedBranchId, showToast]);
+  }, [showArchivedCustomers, customerTypeFilter, customerBranchFilter, isAdministrator, selectedBranchId, showToast]);
 
   useEffect(() => {
     let active = true;
@@ -822,7 +814,19 @@ export default function SalesLogPage() {
                   </p>
                 </div>
 
-                {isAdministrator && (
+                <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                  {isAdministrator && (
+                    <button
+                      type="button"
+                      onClick={() => setDownloadModalOpen(true)}
+                      className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l9 7 9-7M4 11h16" />
+                      </svg>
+                      Download PDF
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSaleModalOpen(true)}
@@ -833,7 +837,7 @@ export default function SalesLogPage() {
                     </svg>
                     Record Sale
                   </button>
-                )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-3 lg:items-end">
@@ -891,7 +895,7 @@ export default function SalesLogPage() {
             {activeView === "sales" && (
               <>
                 {isMobile ? (
-                  <div className="space-y-2 mt-2">
+                  <div className={`-mx-4 sm:-mx-6 !mt-0 divide-y divide-slate-200 border-t border-slate-200 ${totalPages > 1 ? "" : "-mb-4 sm:-mb-6 overflow-hidden rounded-b-xl"}`}>
                     {pagedSales.map((sale) => {
                       const entrySummary = getSalesEntrySummary(sale);
                       return (
@@ -899,7 +903,7 @@ export default function SalesLogPage() {
                           key={`${sale.entry_type}-${sale.sale_id}-${sale.log_date}`}
                           type="button"
                           onClick={() => openSaleDetails(sale)}
-                          className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                          className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6"
                         >
                           <div className="flex items-center justify-between gap-3">
                             <span className="font-bold text-slate-800">{sale.customer_name}</span>
@@ -912,13 +916,13 @@ export default function SalesLogPage() {
                       );
                     })}
                     {pagedSales.length === 0 && (
-                      <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                      <p className="p-4 text-center text-sm text-slate-400">
                         No transactions found.
                       </p>
                     )}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm mt-2">
+                  <div className={`-mx-4 sm:-mx-6 !mt-0 overflow-x-auto ${totalPages > 1 ? "" : "-mb-4 sm:-mb-6 rounded-b-xl"}`}>
                     <table className="w-full min-w-[1100px] text-left text-xs sm:text-sm whitespace-nowrap">
                       <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                         <tr>
@@ -1008,7 +1012,7 @@ export default function SalesLogPage() {
                 )}
 
                 {totalPages > 1 && (
-                  <div className="flex items-center justify-between gap-2 px-2 py-3 sm:gap-3 sm:px-4 bg-slate-50 border-t border-slate-200 text-xs text-slate-600">
+                  <div className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 !mt-0">
                     <button
                       type="button"
                       onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
@@ -1046,7 +1050,19 @@ export default function SalesLogPage() {
                 <h2 className="text-base font-bold text-slate-900">Expenses List</h2>
                 <p className="text-xs text-slate-400">View and manage recorded expenses</p>
               </div>
-              {isAdministrator && (
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                {isAdministrator && (
+                  <button
+                    type="button"
+                    onClick={() => setExpenseDownloadOpen(true)}
+                    className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l9 7 9-7M4 11h16" />
+                    </svg>
+                    Download PDF
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1055,14 +1071,12 @@ export default function SalesLogPage() {
                   }}
                   className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
                 >
-                  <div className="flex">
                   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
-                      <path d="M10 4v12M4 10h12" strokeLinecap="round" />
-                  </svg> 
+                    <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                  </svg>
                   Add Expense
-                  </div>
                 </button>
-              )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-end sm:justify-end">
@@ -1117,19 +1131,21 @@ export default function SalesLogPage() {
                 </>
               )}
 
-              <label className="text-[11px] uppercase tracking-wider text-slate-500">
-                <span className="mb-1 block font-bold">Branch</span>
-                <select
-                  value={expenseBranchFilter}
-                  onChange={(e) => setExpenseBranchFilter(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
-                >
-                  {isAdministrator && <option value="all">All Branches</option>}
-                  {(isAdministrator ? branches : branches.filter((branch) => branch.branch_id === selectedBranchId)).map((branch) => (
-                    <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
-                  ))}
-                </select>
-              </label>
+              {isAdministrator && (
+                <label className="text-[11px] uppercase tracking-wider text-slate-500">
+                  <span className="mb-1 block font-bold">Branch</span>
+                  <select
+                    value={expenseBranchFilter}
+                    onChange={(e) => setExpenseBranchFilter(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"
+                  >
+                    <option value="all">All Branches</option>
+                    {branches.map((branch) => (
+                      <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <label className="text-[11px] uppercase tracking-wider text-slate-500">
                 <span className="mb-1 block font-bold">Expense</span>
@@ -1158,14 +1174,13 @@ export default function SalesLogPage() {
             </div>
 
             {isMobile ? (
-              <div className="space-y-2">
-                <hr className="border-slate-200" />
+              <div className={`-mx-4 sm:-mx-6 divide-y divide-slate-200 border-t border-slate-200 ${expensePagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 overflow-hidden rounded-b-xl"}`}>
                 {filteredExpenses.map((expense) => (
                   <button
                     key={expense.expenses_id}
                     type="button"
                     onClick={() => setExpenseDetailTarget(expense)}
-                    className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                    className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6"
                   >
                     <div className="grid grid-cols-2 gap-1">
                       <div>
@@ -1182,13 +1197,13 @@ export default function SalesLogPage() {
                   </button>
                 ))}
                 {filteredExpenses.length === 0 && (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                  <p className="p-4 text-center text-sm text-slate-400">
                     No expenses found.
                   </p>
                 )}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <div className={`-mx-4 sm:-mx-6 overflow-x-auto ${expensePagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 rounded-b-xl"}`}>
                 <table className="w-full text-left text-xs">
                   <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                     <tr>
@@ -1226,7 +1241,7 @@ export default function SalesLogPage() {
             )}
 
             {expensePagination.totalPages > 1 && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border-t border-slate-200 bg-slate-50 px-2 py-3 text-xs text-slate-600 sm:gap-3 sm:px-4">
+              <div className={`-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0`}>
                 <button
                   type="button"
                   onClick={() => setExpensePage((prev) => Math.max(prev - 1, 1))}
@@ -1269,15 +1284,25 @@ export default function SalesLogPage() {
                   {isAdministrator && (
                     <button
                       type="button"
-                      onClick={() => setCustomerAddOpen(true)}
-                      className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
+                      onClick={() => setCustomerDownloadOpen(true)}
+                      className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 sm:w-auto"
                     >
-                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
-                        <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7M3 7l9 7 9-7M4 11h16" />
                       </svg>
-                      Add Customer
+                      Download PDF
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setCustomerAddOpen(true)}
+                    className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
+                  >
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                      <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+                    </svg>
+                    Add Customer
+                  </button>
                 </div>
               </div>
 
@@ -1287,12 +1312,12 @@ export default function SalesLogPage() {
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Province</span><select value={customerLocationFilter.provinceCode} onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">Select Province</option>{customerFilterProvinces.map((province) => (<option key={province.code} value={province.code}>{province.name}</option>))}</select></label>
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">City / Municipality</span><select value={customerLocationFilter.municipalityCode} disabled={!customerLocationFilter.provinceCode} onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"><option value="">Select City / Municipality</option>{customerFilterMunicipalities.map((municipality) => (<option key={municipality.code} value={municipality.code}>{municipality.name}</option>))}</select></label>
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Barangay</span><select value={customerLocationFilter.barangayCode} disabled={!customerLocationFilter.municipalityCode} onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"><option value="">Select Barangay</option>{customerFilterBarangays.map((barangay) => (<option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>))}</select></label>
-                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Type</span><select value={customerTypeFilter} onChange={(e) => setCustomerTypeFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Types</option>{customerTypes.map((type) => (<option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>))}</select></label>
+                    {isAdministrator ? (<label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Branch</span><select value={customerBranchFilter} onChange={(e) => setCustomerBranchFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Branches</option>{branches.map((branch) => (<option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>))}</select></label>) : (<label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Type</span><select value={customerTypeFilter} onChange={(e) => setCustomerTypeFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Types</option>{customerTypes.map((type) => (<option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>))}</select></label>)}
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Last LPG Purchase</span><select value={customerPurchaseFilter} onChange={(e) => setCustomerPurchaseFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="all">All</option><option value="19_below">19 days below</option><option value="20_24">20-24 days</option><option value="25_28">25-28 days</option><option value="29_30">29-30 days</option><option value="25_30">25-30 days</option></select></label>
                   </div>
                   <div className="flex flex-col gap-3">
                     <div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1"><button type="button" onClick={() => setShowArchivedCustomers(false)} className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Active</button><button type="button" onClick={() => setShowArchivedCustomers(true)} className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Archived</button></div>
-                    <div className="flex w-full flex-col gap-3"><label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Search Customer</span><input type="text" value={customerSearchInput} onChange={(e) => setCustomerSearchInput(e.target.value)} placeholder="Search by name, location, or phone" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case" /></label>{(customerLocationFilter.provinceCode || customerLocationFilter.municipalityCode || customerLocationFilter.barangayCode || customerTypeFilter || customerPurchaseFilter !== "all") && (<button type="button" onClick={() => { setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" }); setCustomerTypeFilter(""); setCustomerPurchaseFilter("all"); setCustomerPage(1); }} className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline">Clear filters</button>)}</div>
+                    <div className="flex w-full flex-col gap-3"><label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Search Customer</span><input type="text" value={customerSearchInput} onChange={(e) => setCustomerSearchInput(e.target.value)} placeholder="Search by name, location, or phone" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case" /></label>{(customerLocationFilter.provinceCode || customerLocationFilter.municipalityCode || customerLocationFilter.barangayCode || customerTypeFilter || (isAdministrator && customerBranchFilter) || customerPurchaseFilter !== "all") && (<button type="button" onClick={() => { setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" }); setCustomerTypeFilter(""); setCustomerBranchFilter(""); setCustomerPurchaseFilter("all"); setCustomerPage(1); }} className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline">Clear filters</button>)}</div>
                   </div>
                 </>
               ) : (
@@ -1301,30 +1326,29 @@ export default function SalesLogPage() {
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Province</span><select value={customerLocationFilter.provinceCode} onChange={(e) => setCustomerLocationFilter({ provinceCode: e.target.value, municipalityCode: "", barangayCode: "" })} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">Select Province</option>{customerFilterProvinces.map((province) => (<option key={province.code} value={province.code}>{province.name}</option>))}</select></label>
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">City / Municipality</span><select value={customerLocationFilter.municipalityCode} disabled={!customerLocationFilter.provinceCode} onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, municipalityCode: e.target.value, barangayCode: "" }))} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"><option value="">Select City / Municipality</option>{customerFilterMunicipalities.map((municipality) => (<option key={municipality.code} value={municipality.code}>{municipality.name}</option>))}</select></label>
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Barangay</span><select value={customerLocationFilter.barangayCode} disabled={!customerLocationFilter.municipalityCode} onChange={(e) => setCustomerLocationFilter((previous) => ({ ...previous, barangayCode: e.target.value }))} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case disabled:bg-slate-100 disabled:text-slate-400"><option value="">Select Barangay</option>{customerFilterBarangays.map((barangay) => (<option key={barangay.code} value={barangay.code}>{barangay.name}{barangay.sub_municipality ? ` (${barangay.sub_municipality})` : ""}</option>))}</select></label>
-                    <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Type</span><select value={customerTypeFilter} onChange={(e) => setCustomerTypeFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Types</option>{customerTypes.map((type) => (<option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>))}</select></label>
+                    {isAdministrator ? (<label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Branch</span><select value={customerBranchFilter} onChange={(e) => setCustomerBranchFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Branches</option>{branches.map((branch) => (<option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>))}</select></label>) : (<label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Type</span><select value={customerTypeFilter} onChange={(e) => setCustomerTypeFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="">All Types</option>{customerTypes.map((type) => (<option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>))}</select></label>)}
                     <label className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span className="mb-1 block">Last LPG Purchase</span><select value={customerPurchaseFilter} onChange={(e) => setCustomerPurchaseFilter(e.target.value)} className="w-full min-w-0 truncate rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case"><option value="all">All</option><option value="19_below">19 days below</option><option value="20_24">20-24 days</option><option value="25_28">25-28 days</option><option value="29_30">29-30 days</option><option value="25_30">25-30 days</option></select></label>
                   </div>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1"><button type="button" onClick={() => setShowArchivedCustomers(false)} className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Active</button><button type="button" onClick={() => setShowArchivedCustomers(true)} className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Archived</button></div><div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end"><label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72"><span className="mb-1 block">Search Customer</span><input type="text" value={customerSearchInput} onChange={(e) => setCustomerSearchInput(e.target.value)} placeholder="Search by name, location, or phone" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case" /></label>{(customerLocationFilter.provinceCode || customerLocationFilter.municipalityCode || customerLocationFilter.barangayCode || customerTypeFilter || customerPurchaseFilter !== "all") && (<button type="button" onClick={() => { setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" }); setCustomerTypeFilter(""); setCustomerPurchaseFilter("all"); setCustomerPage(1); }} className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto">Clear filters</button>)}</div></div>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div className="inline-flex w-fit items-center rounded-xl bg-slate-100 p-1"><button type="button" onClick={() => setShowArchivedCustomers(false)} className={`rounded-lg px-3 py-2 text-xs font-bold ${!showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Active</button><button type="button" onClick={() => setShowArchivedCustomers(true)} className={`rounded-lg px-3 py-2 text-xs font-bold ${showArchivedCustomers ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}>Archived</button></div><div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center sm:justify-end"><label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72"><span className="mb-1 block">Search Customer</span><input type="text" value={customerSearchInput} onChange={(e) => setCustomerSearchInput(e.target.value)} placeholder="Search by name, location, or phone" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm normal-case" /></label>{(customerLocationFilter.provinceCode || customerLocationFilter.municipalityCode || customerLocationFilter.barangayCode || customerTypeFilter || (isAdministrator && customerBranchFilter) || customerPurchaseFilter !== "all") && (<button type="button" onClick={() => { setCustomerLocationFilter({ provinceCode: "", municipalityCode: "", barangayCode: "" }); setCustomerTypeFilter(""); setCustomerBranchFilter(""); setCustomerPurchaseFilter("all"); setCustomerPage(1); }} className="self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline sm:self-auto">Clear filters</button>)}</div></div>
                 </>
               )}
 
               {isMobile ? (
                 <>
-                  <hr className="col-span-full border-slate-200" />
-                  <div className="space-y-2">
+                  <div className={`-mx-4 sm:-mx-5 divide-y divide-slate-200 border-t border-slate-200 ${sortedCustomers.length > pageSize ? "" : "-mb-4 sm:-mb-5 overflow-hidden rounded-b-xl"}`}>
                     {pagedCustomers.map((customer) => (
-                      <button key={customer.customer_id || customer.name} type="button" onClick={() => openCustomerDetails(customer)} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm">
+                      <button key={customer.customer_id || customer.name} type="button" onClick={() => openCustomerDetails(customer)} className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-5">
                         <p className="font-bold text-slate-800">{customer.name || "-"}</p>
                         <p className="mt-1 text-[11px] text-slate-500">Type: {customer.customer_type_name || "-"}</p>
                         <p className="mt-1 text-[11px] text-slate-500">Location: {customer.location || "-"}</p>
                         <p className="mt-1 text-[11px] text-slate-500">Branch: {customer.branch_name || "-"}</p>
                       </button>
                     ))}
-                    {pagedCustomers.length === 0 && (<p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">No customers found.</p>)}
+                    {pagedCustomers.length === 0 && (<p className="p-4 text-center text-sm text-slate-400">No customers found.</p>)}
                   </div>
                 </>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+                <div className={`-mx-4 sm:-mx-5 overflow-x-auto ${sortedCustomers.length > pageSize ? "" : "-mb-4 sm:-mb-5 rounded-b-xl"}`}>
                   <table className="w-full min-w-[480px] text-left text-xs whitespace-nowrap">
                     <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                       <tr>{[
@@ -1346,7 +1370,7 @@ export default function SalesLogPage() {
               )}
 
               {sortedCustomers.length > pageSize && (
-                <div className="flex items-center justify-between gap-2 px-2 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 sm:gap-3 sm:px-4">
+                <div className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 rounded-b-xl flex items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 sm:gap-3 sm:px-5 !mt-0">
                   <button
                     type="button"
                     onClick={() => setCustomerPage((prev) => Math.max(prev - 1, 1))}
@@ -1367,19 +1391,47 @@ export default function SalesLogPage() {
                   Next
                 </button>
               </div>
-            )}
+              )}
             </section>
           </>
         )}
       </div>
 
       {activeView === "sales" && (
-        <RecordSaleModal
-          open={saleModalOpen}
-          onClose={() => setSaleModalOpen(false)}
-          onSuccess={() => {
-            setSaleModalOpen(false);
-            loadData();
+        <>
+          <RecordSaleModal
+
+            open={saleModalOpen}
+            onClose={() => setSaleModalOpen(false)}
+            onSuccess={() => {
+              setSaleModalOpen(false);
+              loadData();
+            }}
+          />
+
+          {downloadModalOpen && (
+            <DownloadSalesLogModal
+              open={downloadModalOpen}
+              onClose={() => setDownloadModalOpen(false)}
+              onSuccess={() => setDownloadModalOpen(false)}
+            />
+          )}
+        </>
+      )}
+
+      {activeView === "customers" && customerDownloadOpen && (
+        <DownloadCustomerListModal
+          open={customerDownloadOpen}
+          onClose={() => setCustomerDownloadOpen(false)}
+          customerTypes={customerTypes}
+          includeArchived={showArchivedCustomers}
+          initialFilters={{
+            customer: customerSearchInput,
+            provinceCode: customerLocationFilter.provinceCode,
+            municipalityCode: customerLocationFilter.municipalityCode,
+            barangayCode: customerLocationFilter.barangayCode,
+            customerTypeId: customerTypeFilter,
+            branchId: isAdministrator ? (customerBranchFilter || "all") : "",
           }}
         />
       )}
@@ -1399,11 +1451,19 @@ export default function SalesLogPage() {
             } : null}
           />
 
-          <DownloadSalesLogModal
-            open={downloadModalOpen}
-            onClose={() => setDownloadModalOpen(false)}
-            onSuccess={() => setDownloadModalOpen(false)}
-          />
+          {expenseDownloadOpen && (
+            <DownloadPeriodModal
+              open={expenseDownloadOpen}
+              onClose={() => setExpenseDownloadOpen(false)}
+              onDownload={downloadExpenses}
+              title="Download Expenses"
+              description="Export the Expenses List to PDF for the selected branch and period. The Expense filter on this page is also applied."
+              initialBranchId={expenseBranchFilter}
+              successTitle="Report Ready"
+              successMessage="Expenses downloaded successfully."
+              idPrefix="download-expenses"
+            />
+          )}
         </>
       )}
 
@@ -1583,7 +1643,7 @@ export default function SalesLogPage() {
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Location</p>
                 <p className="text-sm text-slate-700">{customerDetailTarget.location || "-"}</p>
-                        </div>
+              </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Phone</p>
                 <p className="text-sm text-slate-700">{customerDetailTarget.phone_number || "-"}</p>
@@ -1746,7 +1806,7 @@ export default function SalesLogPage() {
             <button
               type="submit"
               disabled={saving}
-              className={modalSuccessButtonClass}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
             >
               {saving ? "Saving..." : "Add Customer"}
             </button>

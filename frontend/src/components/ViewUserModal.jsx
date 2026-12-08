@@ -3,9 +3,23 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
-import PasswordField, { MaskedPasswordField, ProfileField } from './PasswordField';
+import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from './formStyles';
+import { formatRoleLabel, isAdministratorRole } from '../utils/roles';
+import { formatDateLocale } from '../utils/dates';
 
-export default function ViewUserModal({ userId, onClose, onUpdated }) {
+// Styled after the Customer Details / Edit Customer modals on the Customer & Sales Log page.
+function DetailItem({ label, value, accent = false }) {
+  return (
+    <div>
+      <p className="mb-1 text-xs font-semibold uppercase text-slate-500">{label}</p>
+      <p className={accent ? 'text-sm text-green-600 font-bold' : 'text-sm text-slate-700 break-words'}>
+        {value || '-'}
+      </p>
+    </div>
+  );
+}
+
+export default function ViewUserModal({ userId, branchName, onClose, onUpdated }) {
   const { admin: currentAdmin } = useAuth();
   const { showToast } = useToast();
   const [user, setUser] = useState(null);
@@ -13,6 +27,8 @@ export default function ViewUserModal({ userId, onClose, onUpdated }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [form, setForm] = useState({
     name: '',
     username: '',
@@ -58,6 +74,7 @@ export default function ViewUserModal({ userId, onClose, onUpdated }) {
       const result = await api.updateUser(userId, payload);
       setUser(result.data);
       setEditing(false);
+      setShowPassword(false);
       setForm((prev) => ({ ...prev, password: '' }));
       onUpdated?.();
       showToast('User Updated', 'Staff record saved successfully.');
@@ -69,7 +86,6 @@ export default function ViewUserModal({ userId, onClose, onUpdated }) {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm(`Delete ${user?.name}? This cannot be undone.`)) return;
     try {
       setDeleting(true);
       await api.deleteUser(userId);
@@ -80,11 +96,13 @@ export default function ViewUserModal({ userId, onClose, onUpdated }) {
       showToast('Delete Failed', err.message, 'error');
     } finally {
       setDeleting(false);
+      setConfirmDelete(false);
     }
   };
 
   const handleCancel = () => {
     setEditing(false);
+    setShowPassword(false);
     setForm({
       name: user?.name || '',
       username: user?.username || '',
@@ -96,130 +114,157 @@ export default function ViewUserModal({ userId, onClose, onUpdated }) {
 
   const isSelf = currentAdmin?.adminId === userId;
   const isArchived = user?.status === 'Archived';
+  const branchLabel = branchName || (isAdministratorRole(user?.role) ? 'All Branches' : '');
 
-  return (
-    <Modal
-      title={editing ? 'Edit User' : 'View User'}
-      onClose={onClose}
-      footer={
-        <>
-          {!editing && user?.status === 'Active' && !isSelf && (
+  if (confirmDelete) {
+    return (
+      <Modal key="delete-user" open={true} onClose={() => setConfirmDelete(false)} centered>
+        <div>
+          <h3 className="text-lg font-bold text-slate-900 mb-4">Delete User</h3>
+          <p className="text-sm text-slate-500 mb-6">
+            Delete <span className="font-semibold text-slate-700">{user?.name}</span>? This cannot be undone.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setConfirmDelete(false)} className={modalSecondaryButtonClass}>
+              Cancel
+            </button>
             <button
               type="button"
               onClick={handleDelete}
               disabled={deleting}
-              className="px-4 py-2 rounded-xl text-sm font-bold text-red-600 bg-red-50 hover:bg-red-100 disabled:opacity-50"
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
             >
-              {deleting ? 'Deleting…' : 'Delete'}
+              {deleting ? 'Deleting...' : 'Delete'}
             </button>
-          )}
-          {editing ? (
-            <>
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving}
-                className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
-              >
-                {saving ? 'Saving…' : 'Save Changes'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
-              >
-                Close
-              </button>
-              {!isArchived && (
-                <button
-                  type="button"
-                  onClick={() => setEditing(true)}
-                  className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700"
-                >
-                  Edit
-                </button>
-              )}
-            </>
-          )}
-        </>
-      }
-    >
-      {loading ? (
-        <p className="text-sm text-slate-500">Loading user…</p>
-      ) : (
-        <div className="space-y-4">
-          {editing ? (
-            <>
-              <ProfileField label="Full Name" htmlFor="view-user-name">
-                <input
-                  id="view-user-name"
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
-                />
-              </ProfileField>
-              <ProfileField label="Username" htmlFor="view-user-username">
-                <input
-                  id="view-user-username"
-                  type="text"
-                  value={form.username}
-                  onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
-                />
-              </ProfileField>
-              <ProfileField label="Email" htmlFor="view-user-email">
-                <input
-                  id="view-user-email"
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
-                />
-              </ProfileField>
-              <ProfileField label="Phone Number" htmlFor="view-user-phone">
-                <input
-                  id="view-user-phone"
-                  type="tel"
-                  value={form.phoneNumber}
-                  onChange={(e) => setForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
-                />
-              </ProfileField>
-              <PasswordField
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (editing) {
+    return (
+      <Modal key="edit-user" open={true} title="Edit User" onClose={handleCancel} size="compact" compact>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSave();
+          }}
+        >
+          <div>
+            <label htmlFor="view-user-name" className={modalLabelClass}>Full Name</label>
+            <input
+              id="view-user-name"
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="view-user-username" className={modalLabelClass}>Username</label>
+            <input
+              id="view-user-username"
+              type="text"
+              value={form.username}
+              onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="view-user-email" className={modalLabelClass}>Email</label>
+            <input
+              id="view-user-email"
+              type="email"
+              value={form.email}
+              onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="view-user-phone" className={modalLabelClass}>Phone Number</label>
+            <input
+              id="view-user-phone"
+              type="tel"
+              value={form.phoneNumber}
+              onChange={(e) => setForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
+              className={modalFieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor="view-user-password" className={modalLabelClass}>New Password (optional)</label>
+            <div className="relative">
+              <input
                 id="view-user-password"
-                label="New Password (optional)"
+                type={showPassword ? 'text' : 'password'}
                 value={form.password}
                 onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                 placeholder="Leave blank to keep current password"
+                autoComplete="new-password"
+                className={`${modalFieldClass} pr-16`}
               />
-            </>
-          ) : (
-            <>
-              <ProfileField label="Full Name" value={user?.name} htmlFor="view-user-name-ro" />
-              <ProfileField label="Username" value={user?.username} htmlFor="view-user-username-ro" />
-              <ProfileField label="Email" value={user?.email} htmlFor="view-user-email-ro" />
-              <ProfileField label="Phone Number" value={user?.phoneNumber} htmlFor="view-user-phone-ro" />
-              <ProfileField label="Role" value={user?.role} htmlFor="view-user-role-ro" />
-              <ProfileField
-                label="Status"
-                value={user?.status === 'Archived' ? 'Archived' : 'Active'}
-                htmlFor="view-user-status-ro"
-              />
-              <MaskedPasswordField id="view-user-password-ro" />
-            </>
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute inset-y-0 right-2 my-auto h-7 rounded-lg px-2 text-xs font-bold text-slate-500 hover:bg-slate-100"
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3">
+            <button type="button" onClick={handleCancel} className={modalSecondaryButtonClass}>
+              Cancel
+            </button>
+            <button type="submit" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal key="user-details" open={true} title="User Details" onClose={onClose} size="lg" compact>
+      {loading ? (
+        <p className="text-sm text-slate-500">Loading user…</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            <DetailItem label="Full Name" value={user?.name} />
+            <DetailItem label="Username" value={user?.username} />
+            <DetailItem label="Email" value={user?.email} />
+            <DetailItem label="Phone Number" value={user?.phoneNumber} />
+            <DetailItem label="Role" value={formatRoleLabel(user?.role)} />
+            <DetailItem label="Status" value={isArchived ? 'Archived' : 'Active'} />
+            <DetailItem label="Date Added" value={user?.createdAt ? formatDateLocale(user.createdAt) : ''} />
+            <DetailItem label="Branch" value={branchLabel} accent={Boolean(branchLabel)} />
+          </div>
+
+          {!isArchived && (
+            <div className="mt-4 flex justify-end gap-2">
+              {user?.status === 'Active' && !isSelf && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                >
+                  Delete
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-700"
+              >
+                Edit
+              </button>
+            </div>
           )}
-        </div>
+        </>
       )}
     </Modal>
   );

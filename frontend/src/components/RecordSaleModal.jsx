@@ -59,9 +59,28 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     };
   }, [loadData, open]);
 
+  const [staffBranchName, setStaffBranchName] = useState("");
+
+  useEffect(() => {
+    if (!open || isAdministrator || !admin?.branchId) return;
+    let cancelled = false;
+    api.getBranches()
+      .then((response) => {
+        if (cancelled) return;
+        const match = (response.data || []).find((branch) => branch.branch_id === admin.branchId);
+        setStaffBranchName(match?.name || "");
+      })
+      .catch(() => {
+        if (!cancelled) setStaffBranchName("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isAdministrator, admin?.branchId]);
+
   const availableBranches = isAdministrator
     ? branches
-    : (admin?.branchId ? [{ branch_id: admin.branchId, name: "Assigned Branch" }] : []);
+    : (admin?.branchId ? [{ branch_id: admin.branchId, name: staffBranchName || "Assigned Branch" }] : []);
 
   const brands = useMemo(
     () => [...new Set(products.map((p) => p.brand))],

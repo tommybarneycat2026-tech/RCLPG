@@ -1,20 +1,112 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatCurrency } from "../api/client";
-import { formatDateLocale } from "../utils/dates";
+import { formatDateLocale, formatDateTimeLocale, todayInManila } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import LoadingSpinner from "../components/LoadingSpinner";
 import RecordSaleModal from "../components/RecordSaleModal";
+import RecordUtilitySaleModal from "../components/RecordUtilitySaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
 import SalesReportSection from "../components/SalesReportSection";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
+import UtilityInventoryOverview from "../components/UtilityInventoryOverview";
 import Modal from "../components/Modal";
 import { subscribeRealtime } from "../utils/realtime";
 import { getSalesEntrySummary } from "../utils/salesTable";
 import useIsMobile from "../hooks/useIsMobile";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
 import { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
+
+// Utility stock tiers mirror the Utilities Inventory thresholds.
+function utilityHealth(stockQuantity) {
+  const stock = Number(stockQuantity || 0);
+  if (stock <= 0) return "Out of Stock";
+  if (stock < 5) return "Low Stock";
+  return "Good Stock";
+}
+
+// Collapsible amber reminder shared by the LPG and Utilities low stock lists.
+// items: [{ key, title, subtitle, healthIndicator, stockQuantity }]
+function LowStockReminder({ title, items, emptyMessage }) {
+  const [isExpanded, setIsExpanded] = useState(true);
+  const outOfStockCount = items.filter((item) => item.healthIndicator === "Out of Stock").length;
+  const lowStockCount = items.filter((item) => item.healthIndicator === "Low Stock").length;
+
+  return (
+    <div
+      className="bg-amber-50 border border-amber-200 rounded-xl p-5 shadow-sm"
+      role="alert"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h3 className="text-sm font-bold uppercase tracking-wider text-amber-800">
+          {title}
+        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {!isExpanded && (
+            <>
+              <span className="rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
+                Out of Stock: {outOfStockCount}
+              </span>
+              <span className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
+                Low Stock: {lowStockCount}
+              </span>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsExpanded((value) => !value)}
+            className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
+            aria-expanded={isExpanded}
+            aria-label={
+              isExpanded
+                ? `Collapse ${title.toLowerCase()}`
+                : `Expand ${title.toLowerCase()}`
+            }
+          >
+            <span>{isExpanded ? "Collapse" : "Expand"}</span>
+            <span
+              className={`transition-transform duration-300 ${isExpanded ? "rotate-180" : ""}`}
+            >
+              ↓
+            </span>
+          </button>
+        </div>
+      </div>
+      <div
+        className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${isExpanded ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"}`}
+      >
+        {items.length === 0 && emptyMessage ? (
+          <p className="mt-3 text-xs font-semibold text-amber-800/70">{emptyMessage}</p>
+        ) : (
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 text-xs font-semibold text-amber-900">
+            {items.map((item) => (
+              <div
+                key={item.key}
+                className="bg-white p-2.5 rounded-lg border border-amber-200 shadow-sm flex items-center justify-between"
+              >
+                <div>
+                  <span className="font-mono font-bold block text-slate-900">
+                    {item.title}
+                  </span>
+                  <span className="text-slate-500 text-[11px]">
+                    {item.subtitle}
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-1 rounded text-[10px] font-black tracking-wider ${item.healthIndicator === "Out of Stock" ? "bg-red-600 text-white" : "bg-amber-600 text-white"}`}
+                >
+                  {item.healthIndicator === "Out of Stock" ? "OUT" : "LOW"} (
+                  {item.stockQuantity})
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const { showToast } = useToast();
@@ -23,7 +115,12 @@ export default function DashboardPage() {
   const [recentSales, setRecentSales] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1 });
   const [loading, setLoading] = useState(true);
+  const [utilities, setUtilities] = useState([]);
+  const [utilitiesLoading, setUtilitiesLoading] = useState(true);
+  const [recentUtilitySales, setRecentUtilitySales] = useState([]);
+  const [utilitySalesPagination, setUtilitySalesPagination] = useState({ page: 1, totalPages: 1 });
   const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [utilitySaleModalOpen, setUtilitySaleModalOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [expenseDeleteTarget, setExpenseDeleteTarget] = useState(null);
@@ -34,7 +131,6 @@ export default function DashboardPage() {
   const [expenseEndDate, setExpenseEndDate] = useState("");
   const [expenseSingleDate, setExpenseSingleDate] = useState("");
   const [reportRefreshKey, setReportRefreshKey] = useState(0);
-  const [isLowStockExpanded, setIsLowStockExpanded] = useState(true);
   const isMobile = useIsMobile();
   const [mobileDetail, setMobileDetail] = useState(null);
 
@@ -76,6 +172,52 @@ export default function DashboardPage() {
     loadData();
   }, [loadData]);
 
+  const loadUtilities = useCallback(async () => {
+    try {
+      setUtilitiesLoading(true);
+      const res = await api.getUtilities();
+      setUtilities(res.data || []);
+    } catch (err) {
+      showToast("Load Failed", err.message, "error");
+    } finally {
+      setUtilitiesLoading(false);
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    loadUtilities();
+  }, [loadUtilities]);
+
+  // Today's utility sales (Manila business date), 10 per page.
+  const loadRecentUtilitySales = useCallback(async (page = 1) => {
+    try {
+      const res = await api.getUtilitySales({ page: String(page), limit: "10", date: todayInManila() });
+      setRecentUtilitySales(res.data || []);
+      setUtilitySalesPagination({
+        page: res.pagination?.page || page,
+        totalPages: res.pagination?.totalPages || 1,
+      });
+    } catch (err) {
+      showToast("Load Failed", err.message, "error");
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    loadRecentUtilitySales();
+  }, [loadRecentUtilitySales]);
+
+  useEffect(() => {
+    const unsubscribeUtilities = subscribeRealtime("utilities:changed", loadUtilities);
+    const unsubscribeUtilitySales = subscribeRealtime("utility_sales:changed", () => {
+      loadRecentUtilitySales(utilitySalesPagination.page);
+      setReportRefreshKey((k) => k + 1);
+    });
+    return () => {
+      unsubscribeUtilities();
+      unsubscribeUtilitySales();
+    };
+  }, [loadUtilities, loadRecentUtilitySales, utilitySalesPagination.page]);
+
   useEffect(() => {
     const unsubscribeInventory = subscribeRealtime("inventory:changed", () => {
       loadData(pagination.page);
@@ -104,6 +246,12 @@ export default function DashboardPage() {
 
   const handleSaleSuccess = () => {
     loadData(pagination.page);
+    setReportRefreshKey((k) => k + 1);
+  };
+
+  const handleUtilitySaleSuccess = () => {
+    loadUtilities();
+    loadRecentUtilitySales(utilitySalesPagination.page);
     setReportRefreshKey((k) => k + 1);
   };
 
@@ -164,8 +312,12 @@ export default function DashboardPage() {
     const isPayment = sale.entry_type === "payment";
     setMobileDetail({
       title: "Sale Details",
+      // Same fields and order as the Sales Log sale details modal.
       details: [
-        { label: "Customer", value: sale.customer_name },
+        { label: "Customer", value: sale.customer_name || "-" },
+        { label: "Customer Type", value: sale.customer_type_name || "-" },
+        { label: "Date", value: formatDateLocale(sale.log_date || sale.date_created || sale.date_paid) || "-" },
+        { label: "Branch", value: <span className="font-bold text-green-600">{sale.branch_name || "-"}</span> },
         { label: "Product", value: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}` },
         { label: "Type", value: entrySummary.typeLabel },
         { label: "Traded", value: sale.lpg_tank_variant || "-" },
@@ -173,8 +325,38 @@ export default function DashboardPage() {
         { label: "Unit Price", value: isPayment ? "—" : formatCurrency(sale.unit_price) },
         { label: "Total Billing", value: isPayment ? formatCurrency(sale.balance_paid || 0) : formatCurrency(sale.total_amount) },
         { label: "Balance Paid", value: entrySummary.balancePaidLabel },
-        { label: "Date", value: formatDateLocale(sale.log_date || sale.date_created || sale.date_paid) },
       ],
+      layout: "grid",
+      highlightLabel: "Total Billing",
+      footerClassName: "mt-4 flex justify-end gap-2",
+      footer: (
+        <button
+          type="button"
+          onClick={() => setMobileDetail(null)}
+          className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700"
+        >
+          Close
+        </button>
+      ),
+    });
+  };
+
+  const openUtilitySaleDetails = (row) => {
+    setMobileDetail({
+      title: "Utility Sale Details",
+      details: [
+        { label: "Customer", value: row.customer_name || "Walk-in" },
+        { label: "Utility", value: row.utility_name || "-" },
+        { label: "Type", value: row.customer_type_name || "-" },
+        { label: "Quantity", value: row.sale_quantity ?? "-" },
+        { label: "Unit Price", value: formatCurrency(row.unit_price) },
+        { label: "Total", value: formatCurrency(row.total_amount), highlight: true },
+        { label: "Branch", value: row.branch_name || "-" },
+        { label: "Date", value: row.date_created ? formatDateTimeLocale(row.date_created) : "-" },
+      ],
+      layout: "grid",
+      highlightLabel: "Total",
+      footerClassName: "mt-4 flex justify-end gap-2",
       footer: (
         <button
           type="button"
@@ -205,13 +387,27 @@ export default function DashboardPage() {
 
   if (loading && !metrics) return <LoadingSpinner />;
 
-  const lowStock = metrics?.lowStockProducts || [];
-  const outOfStockCount = lowStock.filter(
-    (item) => item.health_indicator === "Out of Stock",
-  ).length;
-  const lowStockCount = lowStock.filter(
-    (item) => item.health_indicator === "Low Stock",
-  ).length;
+  const lowStockItems = (metrics?.lowStockProducts || []).map((item) => ({
+    key: item.product_id,
+    title: item.brand,
+    subtitle: `${item.weight_class}kg - ${item.status === "Filled Tank" ? "Filled" : "Empty"}`,
+    healthIndicator: item.health_indicator,
+    stockQuantity: item.stock_quantity,
+  }));
+
+  const utilityLowStockItems = utilities
+    .filter((row) => utilityHealth(row.stock_quantity) !== "Good Stock")
+    .sort((a, b) =>
+      Number(a.stock_quantity || 0) - Number(b.stock_quantity || 0)
+      || String(a.name).localeCompare(String(b.name), "en", { numeric: true }),
+    )
+    .map((row) => ({
+      key: `${row.branch_id}-${row.utility_id}`,
+      title: row.name,
+      subtitle: row.branch_name || "Unknown Branch",
+      healthIndicator: utilityHealth(row.stock_quantity),
+      stockQuantity: Number(row.stock_quantity || 0),
+    }));
 
   return (
     <div className="space-y-6">
@@ -244,99 +440,62 @@ export default function DashboardPage() {
 
       <BrandInventoryOverview refreshKey={reportRefreshKey} />
 
-      <div
-        className="bg-amber-50 border border-amber-200 rounded-xl p-5 shadow-sm"
-        role="alert"
-      >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-amber-800">
-              Low Stock Reminder
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              {!isLowStockExpanded && (
-                <>
-                  <span className="rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
-                    Out of Stock: {outOfStockCount}
-                  </span>
-                  <span className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-white">
-                    Low Stock: {lowStockCount}
-                  </span>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsLowStockExpanded((value) => !value)}
-                className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100"
-                aria-expanded={isLowStockExpanded}
-                aria-label={
-                  isLowStockExpanded
-                    ? "Collapse low stock reminder"
-                    : "Expand low stock reminder"
-                }
-              >
-                <span>{isLowStockExpanded ? "Collapse" : "Expand"}</span>
-                <span
-                  className={`transition-transform duration-300 ${isLowStockExpanded ? "rotate-180" : ""}`}
-                >
-                  ↓
-                </span>
-              </button>
-            </div>
-          </div>
-          <div
-            className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${isLowStockExpanded ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"}`}
-          >
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 text-xs font-semibold text-amber-900">
-              {lowStock.map((item) => (
-                <div
-                  key={item.product_id}
-                  className="bg-white p-2.5 rounded-lg border border-amber-200 shadow-sm flex items-center justify-between"
-                >
-                  <div>
-                    <span className="font-mono font-bold block text-slate-900">
-                      {item.brand}
-                    </span>
-                    <span className="text-slate-500 text-[11px]">
-                      {item.weight_class}kg -
-                      {item.status === "Filled Tank" ? " Filled" : " Empty"}
-                    </span>
-                  </div>
-                  <span
-                    className={`px-2 py-1 rounded text-[10px] font-black tracking-wider ${item.health_indicator === "Out of Stock" ? "bg-red-600 text-white" : "bg-amber-600 text-white"}`}
-                  >
-                    {item.health_indicator === "Out of Stock" ? "OUT" : "LOW"} (
-                    {item.stock_quantity})
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      <UtilityInventoryOverview utilities={utilities} loading={utilitiesLoading} />
 
-      <div className="flex flex-wrap justify-end gap-3">
+      <LowStockReminder title="LPG Stock Reminder" items={lowStockItems} />
+
+      <LowStockReminder
+        title="Utility Stock Reminder"
+        items={utilityLowStockItems}
+        emptyMessage={utilitiesLoading ? "Loading utilities..." : null}
+      />
+
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end sm:gap-3">
         <button
           type="button"
           onClick={() => setExpenseModalOpen(true)}
-          className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm px-6 py-3 rounded-xl shadow transition"
+          className="col-span-2 w-full whitespace-nowrap bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm px-4 py-3 rounded-xl shadow transition sm:w-auto sm:px-6"
         >
+          <div className="flex items-center justify-center gap-2">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+              <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+          </svg> 
           Add Expenses
+          </div>
         </button>
         <button
           type="button"
           onClick={() => setSaleModalOpen(true)}
-          className="bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-6 py-3 rounded-xl shadow transition"
+          className="w-full whitespace-nowrap bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-4 py-3 rounded-xl shadow transition sm:w-auto sm:px-6"
         >
-          Record New Sale
+          <div className="flex items-center justify-center gap-2">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+            </svg> 
+            LPG Sale
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setUtilitySaleModalOpen(true)}
+          className="w-full whitespace-nowrap bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-4 py-3 rounded-xl shadow transition sm:w-auto sm:px-6"
+        >
+          <div className="flex items-center justify-center gap-2">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+              <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+          </svg>  
+          Utility Sale
+          </div>
         </button>
       </div>
 
       {isAdministrator && !isMobile && <SalesReportSection refreshKey={reportRefreshKey} />}
 
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+      <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 space-y-3">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="text-lg font-bold text-slate-900">Expenses</h2>
+              <h2 className="text-base font-bold text-slate-900">Expenses</h2>
               <p className="text-xs text-slate-400">
                 Filter expenses by date range and review the activity list.
               </p>
@@ -384,13 +543,13 @@ export default function DashboardPage() {
           </div>
         </div>
         {isMobile ? (
-          <div className="space-y-2">
+          <div className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 divide-y divide-slate-200 overflow-hidden rounded-b-xl border-t border-slate-200">
             {dailyExpenses.map((item) => (
               <button
                 key={item.expenses_id}
                 type="button"
                 onClick={() => openExpenseDetails(item)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6"
               >
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-bold text-slate-800">{item.expenses}</span>
@@ -400,65 +559,46 @@ export default function DashboardPage() {
               </button>
             ))}
             {dailyExpenses.length === 0 && (
-              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+              <p className="p-4 text-center text-sm text-slate-400">
                 No expenses recorded for the selected period.
               </p>
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl overflow-x-auto">
             <table className="w-full min-w-[520px] text-left text-xs whitespace-nowrap">
-              <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wide">
+              <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                 <tr>
-                  <th className="p-3 text-center">Expense</th>
-                  <th className="p-3 text-center">Amount</th>
-                  <th className="p-3 text-center">Date</th>
-                  {isAdministrator && (
-                    <th className="p-3 text-center">Actions</th>
-                  )}
+                  <th className="p-3">Expense</th>
+                  <th className="p-3">Branch</th>
+                  <th className="p-3 text-right">Amount</th>
+                  <th className="p-3 text-right">Date</th>
                 </tr>
               </thead>
               <tbody className="font-medium text-slate-600">
                 {dailyExpenses.map((item) => (
                   <tr
                     key={item.expenses_id}
-                    className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                    onClick={() => openExpenseDetails(item)}
+                    className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
                   >
-                    <td className="p-3 font-bold text-slate-800 text-center">
+                    <td className="p-3 font-bold text-slate-800">
                       {item.expenses}
                     </td>
-                    <td className="p-3 text-red-600 font-bold text-center">
+                    <td className="p-3 font-bold text-green-600">
+                      {item.branch_name || "-"}
+                    </td>
+                    <td className="p-3 text-right text-red-600 font-bold">
                       {formatCurrency(item.amount)}
                     </td>
-                    <td className="p-3 text-center">
+                    <td className="p-3 text-right">
                       {formatDateLocale(item.date)}
                     </td>
-                    {isAdministrator && (
-                      <td className="p-3 text-center space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditExpense(item)}
-                          className="text-xs font-bold bg-amber-100 hover:bg-amber-500 hover:text-white px-2.5 py-1 rounded-lg"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setExpenseDeleteTarget(item)}
-                          className="text-xs font-bold bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-2.5 py-1 rounded-lg"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    )}
                   </tr>
                 ))}
                 {dailyExpenses.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={isAdministrator ? 4 : 3}
-                      className="text-center py-4 text-slate-400"
-                    >
+                    <td colSpan={4} className="text-center py-8 text-slate-400">
                       No expenses recorded for the selected period.
                     </td>
                   </tr>
@@ -467,13 +607,13 @@ export default function DashboardPage() {
             </table>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+      <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              Recent Sales Entries
+            <h2 className="text-base font-bold text-slate-900">
+              Recent LPG Sales
             </h2>
             <p className="text-xs text-slate-400">
               Today&apos;s sales — 10 entries per page
@@ -487,7 +627,7 @@ export default function DashboardPage() {
           </Link>
         </div>
         {isMobile ? (
-          <div className="space-y-2">
+          <div className={`-mx-4 sm:-mx-6 divide-y divide-slate-200 border-t border-slate-200 ${pagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 overflow-hidden rounded-b-xl"}`}>
             {recentSales.map((sale) => {
               const entrySummary = getSalesEntrySummary(sale);
               return (
@@ -495,7 +635,7 @@ export default function DashboardPage() {
                   key={`${sale.entry_type}-${sale.sale_id}-${sale.log_date}`}
                   type="button"
                   onClick={() => openSaleDetails(sale)}
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm"
+                  className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-slate-800">{sale.customer_name}</span>
@@ -508,17 +648,18 @@ export default function DashboardPage() {
               );
             })}
             {recentSales.length === 0 && (
-              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+              <p className="p-4 text-center text-sm text-slate-400">
                 No sales recorded today.
               </p>
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
+          <div className={`-mx-4 sm:-mx-6 overflow-x-auto ${pagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 rounded-b-xl"}`}>
             <table className="w-full min-w-[720px] text-left text-xs whitespace-nowrap">
-              <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wide">
+              <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                 <tr>
                   <th className="p-3">Customer</th>
+                  <th className="p-3">Branch</th>
                   <th className="p-3">Product</th>
                   <th className="p-3">Type</th>
                   <th className="p-3 text-center">Traded</th>
@@ -531,10 +672,14 @@ export default function DashboardPage() {
                   return (
                     <tr
                       key={`${sale.entry_type}-${sale.sale_id}-${sale.log_date}`}
-                      className="odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                      onClick={() => openSaleDetails(sale)}
+                      className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
                     >
                       <td className="p-3 font-bold text-slate-800">
                         {sale.customer_name}
+                      </td>
+                      <td className="p-3 font-bold text-green-600">
+                        {sale.branch_name || "-"}
                       </td>
                       <td className="p-3">
                         {sale.brand} - {sale.weight_class}kg - {sale.product_status}
@@ -551,7 +696,7 @@ export default function DashboardPage() {
                 })}
                 {recentSales.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="text-center py-4 text-slate-400">
+                    <td colSpan={6} className="text-center py-8 text-slate-400">
                       No sales recorded today.
                     </td>
                   </tr>
@@ -562,37 +707,158 @@ export default function DashboardPage() {
         )}
         {pagination.totalPages > 1 && (
           <nav
-            className="flex justify-end gap-2"
+            className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0"
             aria-label="Recent sales pagination"
           >
             <button
               type="button"
               disabled={pagination.page <= 1}
               onClick={() => loadData(pagination.page - 1)}
-              className="px-3 py-1 rounded-lg bg-slate-100 text-xs font-bold disabled:opacity-50"
+              className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Previous
             </button>
-            <span className="text-xs self-center">
+            <div className="whitespace-nowrap">
               Page {pagination.page} of {pagination.totalPages}
-            </span>
+            </div>
             <button
               type="button"
               disabled={pagination.page >= pagination.totalPages}
               onClick={() => loadData(pagination.page + 1)}
-              className="px-3 py-1 rounded-lg bg-slate-100 text-xs font-bold disabled:opacity-50"
+              className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Next
             </button>
           </nav>
         )}
-      </div>
+      </section>
+
+      <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Recent Utilities Sales
+            </h2>
+            <p className="text-xs text-slate-400">
+              Today&apos;s utility sales — 10 entries per page
+            </p>
+          </div>
+          <Link
+            to="/sales-log?view=utilities"
+            className="text-xs font-bold text-red-600 hover:underline"
+          >
+            View Full Log &rarr;
+          </Link>
+        </div>
+        {isMobile ? (
+          <div className={`-mx-4 sm:-mx-6 divide-y divide-slate-200 border-t border-slate-200 ${utilitySalesPagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 overflow-hidden rounded-b-xl"}`}>
+            {recentUtilitySales.map((row) => (
+              <button
+                key={row.utility_sale_id}
+                type="button"
+                onClick={() => openUtilitySaleDetails(row)}
+                className="block w-full bg-white px-4 py-3 text-left active:bg-slate-50 sm:px-6"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-bold text-slate-800">{row.customer_name || "Walk-in"}</span>
+                  <span className="font-black text-red-600">{formatCurrency(row.total_amount)}</span>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  {row.utility_name} · Qty {row.sale_quantity}
+                </p>
+              </button>
+            ))}
+            {recentUtilitySales.length === 0 && (
+              <p className="p-4 text-center text-sm text-slate-400">
+                No utility sales recorded today.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className={`-mx-4 sm:-mx-6 overflow-x-auto ${utilitySalesPagination.totalPages > 1 ? "" : "-mb-4 sm:-mb-6 rounded-b-xl"}`}>
+            <table className="w-full min-w-[720px] text-left text-xs whitespace-nowrap">
+              <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
+                <tr>
+                  <th className="p-3">Customer</th>
+                  <th className="p-3">Branch</th>
+                  <th className="p-3">Utility</th>
+                  <th className="p-3 text-center">Qty</th>
+                  <th className="p-3 text-center">Unit Price</th>
+                  <th className="p-3 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="font-medium text-slate-600">
+                {recentUtilitySales.map((row) => (
+                  <tr
+                    key={row.utility_sale_id}
+                    onClick={() => openUtilitySaleDetails(row)}
+                    className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                  >
+                    <td className="p-3 font-bold text-slate-800">
+                      {row.customer_name || "Walk-in"}
+                    </td>
+                    <td className="p-3 font-bold text-green-600">
+                      {row.branch_name || "-"}
+                    </td>
+                    <td className="p-3">{row.utility_name}</td>
+                    <td className="p-3 text-center">{row.sale_quantity}</td>
+                    <td className="p-3 text-center">{formatCurrency(row.unit_price)}</td>
+                    <td className="p-3 text-right text-red-600 font-bold">
+                      {formatCurrency(row.total_amount)}
+                    </td>
+                  </tr>
+                ))}
+                {recentUtilitySales.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="text-center py-8 text-slate-400">
+                      No utility sales recorded today.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {utilitySalesPagination.totalPages > 1 && (
+          <nav
+            className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0"
+            aria-label="Recent utility sales pagination"
+          >
+            <button
+              type="button"
+              disabled={utilitySalesPagination.page <= 1}
+              onClick={() => loadRecentUtilitySales(utilitySalesPagination.page - 1)}
+              className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
+            >
+              Previous
+            </button>
+            <div className="whitespace-nowrap">
+              Page {utilitySalesPagination.page} of {utilitySalesPagination.totalPages}
+            </div>
+            <button
+              type="button"
+              disabled={utilitySalesPagination.page >= utilitySalesPagination.totalPages}
+              onClick={() => loadRecentUtilitySales(utilitySalesPagination.page + 1)}
+              className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
+            >
+              Next
+            </button>
+          </nav>
+        )}
+      </section>
 
       <RecordSaleModal
         open={saleModalOpen}
         onClose={() => setSaleModalOpen(false)}
         onSuccess={handleSaleSuccess}
       />
+      {utilitySaleModalOpen && (
+        <RecordUtilitySaleModal
+          open={utilitySaleModalOpen}
+          onClose={() => setUtilitySaleModalOpen(false)}
+          onSuccess={handleUtilitySaleSuccess}
+        />
+      )}
       <RecordExpenseModal
         open={expenseModalOpen}
         onClose={closeExpenseModal}
@@ -608,6 +874,7 @@ export default function DashboardPage() {
           footer={mobileDetail.footer}
           layout={mobileDetail.layout}
           highlightLabel={mobileDetail.highlightLabel}
+          footerClassName={mobileDetail.footerClassName}
         />
       )}
 

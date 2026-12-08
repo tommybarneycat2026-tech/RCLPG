@@ -4,10 +4,14 @@ import * as productService from "../services/productService.js";
 import * as reportService from "../services/reportService.js";
 import * as creditService from "../services/creditService.js";
 import * as expenseService from "../services/expenseService.js";
+import * as utilityService from "../services/utilityService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { isAdministratorRole } from "../utils/roles.js";
 import { resolveExportBranchId } from "../utils/branchScope.js";
 import { describeExportPeriod } from "../utils/dateFilters.js";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value) => UUID_PATTERN.test(String(value));
 
 export const getMetrics = asyncHandler(async (req, res) => {
   // Brand-level sales distribution now lives inside the Sales Report
@@ -81,12 +85,31 @@ export const getSalesReport = [
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
   q("startDate").optional().isISO8601(),
   q("endDate").optional().isISO8601(),
+  q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   asyncHandler(async (req, res) => {
     const data = await salesService.getSalesReport({
       quickFilter: req.query.quickFilter || "month",
       startDate: req.query.startDate,
       endDate: req.query.endDate,
-      branchId: req.user?.branchId || null,
+      branchId: resolveExportBranchId(req),
+    });
+    res.json({ success: true, data });
+  }),
+];
+
+export const getUtilitySalesReport = [
+  q("quickFilter")
+    .optional()
+    .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
+  q("startDate").optional().isISO8601(),
+  q("endDate").optional().isISO8601(),
+  q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
+  asyncHandler(async (req, res) => {
+    const data = await utilityService.getUtilitySalesReport({
+      quickFilter: req.query.quickFilter || "month",
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+      branchId: resolveExportBranchId(req),
     });
     res.json({ success: true, data });
   }),
@@ -98,12 +121,13 @@ export const getDailyMetrics = [
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
   q("startDate").optional().isISO8601(),
   q("endDate").optional().isISO8601(),
+  q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   asyncHandler(async (req, res) => {
     const data = await salesService.getDailyMetrics({
       quickFilter: req.query.quickFilter || "month",
       startDate: req.query.startDate,
       endDate: req.query.endDate,
-      branchId: req.user?.branchId || null,
+      branchId: resolveExportBranchId(req),
     });
     res.json({ success: true, data });
   }),

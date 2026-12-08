@@ -195,6 +195,10 @@ export const api = {
     const qs = new URLSearchParams(params).toString();
     return request(`/dashboard/daily-metrics${qs ? `?${qs}` : ""}`);
   },
+  getUtilitySalesReport: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/dashboard/utility-report${qs ? `?${qs}` : ""}`);
+  },
   getCustomers: (params = {}) => {
     if (typeof params === "string") params = { search: params };
     const qs = new URLSearchParams(params).toString();
@@ -290,6 +294,24 @@ export const api = {
     const disposition = response.headers.get("Content-Disposition") || "";
     const match = disposition.match(/filename="(.+)"/);
     const filename = match?.[1] || `RCLPG_Expense_Log_${Date.now()}.pdf`;
+    return { blob, filename };
+  },
+  downloadUtilitySales: async (params) => {
+    const qs = new URLSearchParams(params).toString();
+    const response = await request(`/utilities/sales/export?${qs}`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="(.+)"/);
+    const filename = match?.[1] || `RCLPG_Utility_Sales_${Date.now()}.pdf`;
+    return { blob, filename };
+  },
+  downloadCustomerList: async (params) => {
+    const qs = new URLSearchParams(params).toString();
+    const response = await request(`/customers/export?${qs}`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="(.+)"/);
+    const filename = match?.[1] || `RCLPG_Customer_List_${Date.now()}.pdf`;
     return { blob, filename };
   },
   getUtilities: (params = {}) => {

@@ -288,9 +288,9 @@ export default function CustomerPurchaseInsights({
           </button>
         </div>
 
-        <div id="customer-purchase-alert-content" className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${showAlerts ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"}`}>
+        <div id="customer-purchase-alert-content" className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${showAlerts ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"} ${showAlerts ? "-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 rounded-b-xl" : ""}`}>
           {showAlerts && (
-            <div className="mt-4 space-y-3 ">
+            <div className={`mt-4 space-y-3 px-4 sm:px-5 ${loading || error ? "pb-4 sm:pb-5" : ""}`}>
               {!isMobile && (
                 <div className="flex gap-3 sm:flex-row sm:items-end sm:justify-end">
                   <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
@@ -435,17 +435,14 @@ export default function CustomerPurchaseInsights({
                   )}
                 </div>
               )}
-              {isMobile && (
-                <hr className="col-span-full border-slate-200" />
-              )}
             </div>
           )}
 
           {showAlerts && !loading && !error && (
             isMobile ? (
-              <div className="mt-4 space-y-2">
+              <div className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
                 {insights.alerts.map((customer) => (
-                  <div key={customer.customer_id} className="w-full rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm">
+                  <div key={customer.customer_id} className="w-full bg-white px-4 py-3 text-left sm:px-5">
                     <div className="flex items-start justify-between gap-3">
                       <p className="font-bold text-slate-800">{customer.name || "-"}</p>
                       <span className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold text-amber-700">
@@ -457,13 +454,13 @@ export default function CustomerPurchaseInsights({
                   </div>
                 ))}
                 {insights.alerts.length === 0 && (
-                  <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-sm text-slate-400">
+                  <p className="p-4 text-center text-sm text-slate-400">
                     No customers are nearing 30 days right now.
                   </p>
                 )}
               </div>
             ) : (
-              <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
+              <div className="mt-4 overflow-x-auto">
                 <table className={`w-full text-left text-xs whitespace-nowrap ${showBranchColumn ? "min-w-[760px]" : "min-w-[640px]"}`}>
                   <thead className="bg-red-500 text-slate-100 font-bold uppercase tracking-wider">
                     <tr>
@@ -504,7 +501,7 @@ export default function CustomerPurchaseInsights({
           )}
 
           {!loading && showAlerts && !error && pagination.totalPages > 1 && (
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+            <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-5">
               <button
                 type="button"
                 onClick={() => setAlertPage((prev) => Math.max(prev - 1, 1))}
