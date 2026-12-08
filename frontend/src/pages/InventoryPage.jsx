@@ -11,6 +11,7 @@ import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilitiesInventory from "../components/UtilitiesInventory";
 import useIsMobile from "../hooks/useIsMobile";
 import { useSearchParams } from "react-router-dom";
+import { formatDateLocale, parseBusinessDate } from "../utils/dates";
 
 const WEIGHTS = [2.7, 5, 11, 22, 50];
 const STATUSES = ["Filled Tank", "Empty Cylinder"];
@@ -62,7 +63,7 @@ function InventoryTable({
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
               <span>Date Created</span>
-              <span>{new Date(p.created_at).toLocaleDateString()}</span>
+              <span>{formatDateLocale(p.created_at)}</span>
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
               <span>Branch</span>
@@ -123,7 +124,7 @@ function InventoryTable({
                   {formatCurrency(p.wholesale_price)}
                 </td>
                 <td className="p-3 text-center">
-                  {new Date(p.created_at).toLocaleDateString()}
+                  {formatDateLocale(p.created_at)}
                 </td>
               </tr>
             );
@@ -225,7 +226,7 @@ export default function InventoryPage() {
         { label: "Consumer Price", value: formatCurrency(product.regular_retail) },
         { label: "Retail Price", value: formatCurrency(product.wholesale_price) },
         { label: "Original Price", value: isAdministrator ? formatCurrency(product.initial_price) : null },
-        { label: "Date Created", value: new Date(product.created_at).toLocaleDateString() },
+        { label: "Date Created", value: formatDateLocale(product.created_at) },
       ],
       footer: isAdministrator ? (
         <>
@@ -356,8 +357,8 @@ export default function InventoryPage() {
       .sort(([left], [right]) => Number(left) - Number(right))
       .map(([weightClass, weightProducts]) => {
         const sortedByCreated = [...weightProducts].sort((a, b) => {
-          const aDate = new Date(a.created_at || 0).getTime();
-          const bDate = new Date(b.created_at || 0).getTime();
+          const aDate = parseBusinessDate(a.created_at)?.getTime() ?? 0;
+          const bDate = parseBusinessDate(b.created_at)?.getTime() ?? 0;
           if (aDate !== bDate) return aDate - bDate;
           return String(a.product_id).localeCompare(String(b.product_id));
         });
@@ -940,7 +941,7 @@ export default function InventoryPage() {
               </p>
               <p>
                 <strong>Date Added:</strong>{" "}
-                {new Date(archiveTarget.created_at).toLocaleDateString("en-PH", {
+                {formatDateLocale(archiveTarget.created_at, "en-PH", {
                   month: "long",
                   day: "numeric",
                   year: "numeric",

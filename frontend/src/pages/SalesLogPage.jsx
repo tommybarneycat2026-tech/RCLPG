@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, formatCurrency } from "../api/client";
-import { formatDateISO, formatDateLocale, todayISO } from "../utils/dates";
+import { formatDateISO, formatDateLocale, manilaDaysAgo, parseBusinessDate, todayInManila } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import LoadingSpinner from "../components/LoadingSpinner";
@@ -23,17 +23,7 @@ import DetailGrid, { detailDeleteButtonClass, detailEditButtonClass } from "../c
 
 function formatLastLpgPurchase(dateValue) {
   if (!dateValue) return "-";
-
-  const purchaseDate = formatDateISO(dateValue);
-  const today = todayISO();
-
-  const [purchaseYear, purchaseMonth, purchaseDay] = purchaseDate.split("-").map(Number);
-  const [todayYear, todayMonth, todayDay] = today.split("-").map(Number);
-
-  const purchaseTime = Date.UTC(purchaseYear, purchaseMonth - 1, purchaseDay);
-  const todayTime = Date.UTC(todayYear, todayMonth - 1, todayDay);
-  const daysSince = Math.max(0, Math.floor((todayTime - purchaseTime) / 86400000));
-
+  const daysSince = manilaDaysAgo(dateValue) ?? 0;
   const formattedDate = formatDateLocale(dateValue);
   if (daysSince === 0) return `${formattedDate} · Today`;
   return `${formattedDate} (${daysSince} ${daysSince === 1 ? "day" : "days"} ago)`;
@@ -137,13 +127,8 @@ export default function SalesLogPage() {
         .toLowerCase()
         .includes(customerNameInput.trim().toLowerCase());
 
-      const matchesDate = !dateFilter || (() => {
-        const rowDate = new Date(sale.log_date || sale.date_created || sale.date_paid || 0);
-        const filterDate = new Date(dateFilter);
-        return rowDate.getFullYear() === filterDate.getFullYear()
-          && rowDate.getMonth() === filterDate.getMonth()
-          && rowDate.getDate() === filterDate.getDate();
-      })();
+      const matchesDate = !dateFilter
+        || formatDateISO(sale.log_date || sale.date_created || sale.date_paid) === dateFilter;
 
       const matchesBrand = !brandFilter || String(sale.brand || "").toLowerCase() === brandFilter.toLowerCase();
       const matchesWeight = !weightClassFilter || String(sale.weight_class) === String(weightClassFilter);
@@ -161,7 +146,7 @@ export default function SalesLogPage() {
 
     const mapped = filteredSales.map((sale) => {
       const isPayment = sale.entry_type === "payment";
-      const logDate = new Date(sale.log_date || sale.date_created || sale.date_paid || 0);
+      const logDate = parseBusinessDate(sale.log_date || sale.date_created || sale.date_paid) ?? new Date(0);
       return {
         sale,
         sortValue: (() => {
@@ -520,14 +505,7 @@ export default function SalesLogPage() {
 
     const getDaysSincePurchase = (dateValue) => {
       if (!dateValue) return null;
-      const purchaseDate = formatDateISO(dateValue);
-      const today = todayISO();
-      const purchaseParts = purchaseDate.split("-").map(Number);
-      const todayParts = today.split("-").map(Number);
-      if (purchaseParts.some(Number.isNaN) || todayParts.some(Number.isNaN)) return null;
-      const purchaseTime = Date.UTC(purchaseParts[0], purchaseParts[1] - 1, purchaseParts[2]);
-      const todayTime = Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]);
-      return Math.max(0, Math.floor((todayTime - purchaseTime) / 86400000));
+      return manilaDaysAgo(dateValue);
     };
 
     return customers.filter((customer) => {
@@ -564,14 +542,14 @@ export default function SalesLogPage() {
       let rightValue;
 
       if (field === "created_at") {
-        leftValue = left.created_at ? new Date(left.created_at).getTime() : null;
-        rightValue = right.created_at ? new Date(right.created_at).getTime() : null;
+        leftValue = left.created_at ? (parseBusinessDate(left.created_at)?.getTime() ?? null) : null;
+        rightValue = right.created_at ? (parseBusinessDate(right.created_at)?.getTime() ?? null) : null;
       } else if (field === "latest_lpg_purchase_date") {
         leftValue = left.latest_lpg_purchase_date
-          ? new Date(left.latest_lpg_purchase_date).getTime()
+          ? (parseBusinessDate(left.latest_lpg_purchase_date)?.getTime() ?? null)
           : null;
         rightValue = right.latest_lpg_purchase_date
-          ? new Date(right.latest_lpg_purchase_date).getTime()
+          ? (parseBusinessDate(right.latest_lpg_purchase_date)?.getTime() ?? null)
           : null;
       } else if (field === "total_lpg_bought") {
         leftValue = Number(left.total_lpg_bought || 0);

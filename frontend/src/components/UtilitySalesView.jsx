@@ -9,6 +9,7 @@ import RecordUtilitySaleModal from "./RecordUtilitySaleModal";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
 import { detailDeleteButtonClass, detailEditButtonClass } from "./DetailGrid";
+import { formatDateLocale, formatDateTimeLocale } from "../utils/dates";
 
 export default function UtilitySalesView() {
   const { isAdministrator } = useAuth();
@@ -48,7 +49,7 @@ export default function UtilitySalesView() {
     setMobileDetail({
       title: "Utility Sale Details",
       details: [
-        { label: "Date", value: row.date_created ? new Date(row.date_created).toLocaleString() : "-" },
+        { label: "Date", value: row.date_created ? formatDateTimeLocale(row.date_created) : "-" },
         { label: "Utility", value: row.utility_name || "-" },
         { label: "Customer", value: row.customer_name || "Walk-in" },
         { label: "Type", value: row.customer_type_name || "-" },
@@ -113,7 +114,7 @@ export default function UtilitySalesView() {
         <div className="space-y-2">{sales.map((row) => (
           <button key={row.utility_sale_id} type="button" onClick={() => openDetails(row)} className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm hover:bg-slate-50">
             <div className="flex justify-between"><span className="font-bold text-slate-800">{row.utility_name}</span><span className="font-black text-red-600">{formatCurrency(row.total_amount)}</span></div>
-            <p className="mt-2 text-[11px] text-slate-500">{row.customer_name || "Walk-in"} · Qty {row.sale_quantity} · {new Date(row.date_created).toLocaleDateString()}</p>
+            <p className="mt-2 text-[11px] text-slate-500">{row.customer_name || "Walk-in"} · Qty {row.sale_quantity} · {formatDateLocale(row.date_created)}</p>
           </button>
         ))}{!sales.length && <p className="py-8 text-center text-sm text-slate-400">No utility sales found.</p>}</div>
       ) : (
@@ -128,7 +129,7 @@ export default function UtilitySalesView() {
           </tr></thead>
           <tbody className="font-medium text-slate-700">{sales.map((row) => (
             <tr key={row.utility_sale_id} onClick={() => openDetails(row)} className="cursor-pointer odd:bg-white even:bg-slate-50/70 hover:bg-slate-100/80">
-              <td className="p-3">{new Date(row.date_created).toLocaleString()}</td>
+              <td className="p-3">{formatDateTimeLocale(row.date_created)}</td>
               <td className="p-3 font-bold">{row.utility_name}</td>
               <td className="p-3">{row.customer_name || "Walk-in"}</td>
               <td className="p-3 text-center">{row.sale_quantity}</td>

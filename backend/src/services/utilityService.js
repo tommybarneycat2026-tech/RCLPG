@@ -1,5 +1,6 @@
 import pool, { query } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { manilaDayStart, manilaDayEnd } from "../utils/timezone.js";
 
 function normalizeUtility(row) {
   return {
@@ -186,7 +187,10 @@ export async function listUtilitySales({ page = 1, limit = 10, date = "", custom
   let branchClause = "";
   if (branchId) { params.push(branchId); branchClause = `AND us.branch_id = $${params.length}`; }
   let dateClause = "";
-  if (date) { params.push(date); dateClause = `AND DATE(us.date_created) = $${params.length}::date`; }
+  if (date) {
+    params.push(manilaDayStart(date), manilaDayEnd(date));
+    dateClause = `AND us.date_created >= $${params.length - 1}::timestamp AND us.date_created <= $${params.length}::timestamp`;
+  }
   let customerClause = "";
   if (customerName) { params.push(`%${customerName}%`); customerClause = `AND COALESCE(c.name, us.customer_name, '') ILIKE $${params.length}`; }
   let utilityClause = "";

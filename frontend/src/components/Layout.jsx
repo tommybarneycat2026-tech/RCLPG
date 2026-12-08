@@ -5,6 +5,7 @@ import StaffProfileModal from "./StaffProfileModal";
 import Logo from "../../RCLPG_Logo.jpg";
 import { DesktopSalesLogNavDropdown, MobileSalesLogNavDropdown } from "./SalesLogNavDropdown";
 import { DesktopInventoryNavDropdown, MobileInventoryNavDropdown } from "./InventoryNavDropdown";
+import { getManilaYear } from "../utils/dates";
 
 const navClass = ({ isActive }) =>
   `px-4 py-2.5 text-sm rounded-xl transition ${
@@ -196,7 +197,7 @@ export default function Layout({ children }) {
 
       <footer className="bg-white border-t border-slate-200 py-4 mt-auto text-center text-xs text-slate-400 font-medium">
         <p>
-          &copy; {new Date().getFullYear()} RCLPG Portal. All rights reserved.
+          &copy; {getManilaYear()} RCLPG Portal. All rights reserved.
         </p>
       </footer>
 

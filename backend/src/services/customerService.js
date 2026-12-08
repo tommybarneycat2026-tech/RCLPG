@@ -1,5 +1,6 @@
 import { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { SQL_TODAY, sqlManilaDate } from '../utils/timezone.js';
 
 let customerLocationColumnsCache = null;
 
@@ -312,13 +313,16 @@ export async function getPurchaseInsights({ page = 1, limit = 10, branchId = nul
   }
 
   const customerCteParams = [...params];
+  const manilaPurchaseDate = sqlManilaDate('c.latest_lpg_purchase_date');
+  const manilaToday = SQL_TODAY;
+  const customerDaysSince = `${manilaToday} - ${manilaPurchaseDate}`;
   let purchaseRangeClause = '';
-  if (purchaseFilter === '25_28') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 28';
-  else if (purchaseFilter === '29_30') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 29 AND 30';
-  else if (purchaseFilter === '25_30') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 30';
-  else if (purchaseFilter === '20_24') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 20 AND 24';
-  else if (purchaseFilter === '19_below') purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date <= 19';
-  else purchaseRangeClause = 'AND CURRENT_DATE - c.latest_lpg_purchase_date::date BETWEEN 25 AND 30';
+  if (purchaseFilter === '25_28') purchaseRangeClause = `AND ${customerDaysSince} BETWEEN 25 AND 28`;
+  else if (purchaseFilter === '29_30') purchaseRangeClause = `AND ${customerDaysSince} BETWEEN 29 AND 30`;
+  else if (purchaseFilter === '25_30') purchaseRangeClause = `AND ${customerDaysSince} BETWEEN 25 AND 30`;
+  else if (purchaseFilter === '20_24') purchaseRangeClause = `AND ${customerDaysSince} BETWEEN 20 AND 24`;
+  else if (purchaseFilter === '19_below') purchaseRangeClause = `AND ${customerDaysSince} <= 19`;
+  else purchaseRangeClause = `AND ${customerDaysSince} BETWEEN 25 AND 30`;
 
   const customerCtes = `
     WITH customer_lpg AS (
@@ -352,7 +356,7 @@ export async function getPurchaseInsights({ page = 1, limit = 10, branchId = nul
        SELECT customer_id,
               CASE
                 WHEN latest_lpg_purchase_date IS NULL THEN NULL
-                ELSE CURRENT_DATE - latest_lpg_purchase_date::date
+                ELSE ${SQL_TODAY} - ${sqlManilaDate('latest_lpg_purchase_date')}
               END AS days_since
        FROM customer_lpg
        WHERE total_lpg_bought > 0
@@ -376,8 +380,8 @@ export async function getPurchaseInsights({ page = 1, limit = 10, branchId = nul
     `${customerCtes}
      SELECT c.customer_id, c.name, c.location, c.branch_id, c.branch_name,
             c.phone_number, c.total_lpg_bought, c.latest_lpg_purchase_date,
-            GREATEST(0, CURRENT_DATE - c.latest_lpg_purchase_date::date)::int AS days_since,
-            GREATEST(0, CURRENT_DATE - c.latest_lpg_purchase_date::date)::int AS days_since_last_purchase
+            GREATEST(0, ${SQL_TODAY} - ${sqlManilaDate('c.latest_lpg_purchase_date')})::int AS days_since,
+            GREATEST(0, ${SQL_TODAY} - ${sqlManilaDate('c.latest_lpg_purchase_date')})::int AS days_since_last_purchase
      FROM customer_lpg c
      WHERE c.total_lpg_bought > 0
        AND c.latest_lpg_purchase_date IS NOT NULL

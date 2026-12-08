@@ -9,6 +9,7 @@ import DownloadCreditLogModal from '../components/DownloadCreditLogModal';
 import { subscribeRealtime } from '../utils/realtime';
 import useDebounce from '../hooks/useDebounce';
 import useIsMobile from '../hooks/useIsMobile';
+import { formatDateISO, formatDateTimeLocale, parseBusinessDate } from '../utils/dates';
 
 function CreditStatusBadge({ status }) {
   const isPaid = status === 'Paid';
@@ -135,7 +136,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
                   <tbody className="divide-y divide-slate-100">
                     {summary.payment_history.map((row) => (
                       <tr key={row.credit_id}>
-                        <td className="p-3">{new Date(row.date_paid).toLocaleString('en-PH')}</td>
+                        <td className="p-3">{formatDateTimeLocale(row.date_paid)}</td>
                         <td className="p-3 text-right font-bold">{formatCurrency(row.balance_paid)}</td>
                       </tr>
                     ))}
@@ -269,13 +270,8 @@ export default function CreditLogsPage() {
       const matchesStatus = statusFilter === 'all'
         || (statusFilter === 'paid' ? row.credit_status === 'Paid' : row.credit_status !== 'Paid');
 
-      const matchesDate = !dateFilter || (() => {
-        const rowDate = new Date(row.date_created);
-        const filterDate = new Date(dateFilter);
-        return rowDate.getFullYear() === filterDate.getFullYear()
-          && rowDate.getMonth() === filterDate.getMonth()
-          && rowDate.getDate() === filterDate.getDate();
-      })();
+      const matchesDate = !dateFilter
+        || formatDateISO(row.date_created) === dateFilter;
 
       const matchesBrand = !brandFilter || String(row.brand || '').toLowerCase() === brandFilter.toLowerCase();
       const matchesWeight = !weightClassFilter || String(row.weight_class || '') === String(weightClassFilter);
@@ -293,8 +289,8 @@ export default function CreditLogsPage() {
       let leftValue = left[field];
       let rightValue = right[field];
       if (field === 'date_created') {
-        leftValue = left.date_created ? new Date(left.date_created).getTime() : 0;
-        rightValue = right.date_created ? new Date(right.date_created).getTime() : 0;
+        leftValue = left.date_created ? (parseBusinessDate(left.date_created)?.getTime() ?? 0) : 0;
+        rightValue = right.date_created ? (parseBusinessDate(right.date_created)?.getTime() ?? 0) : 0;
       } else if (['total_amount', 'total_paid', 'remaining_credit'].includes(field)) {
         leftValue = Number(leftValue || 0);
         rightValue = Number(rightValue || 0);

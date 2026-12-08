@@ -2,14 +2,12 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { api, clearSession, getStoredAdmin, getToken, getExpiry, isSessionExpired, saveSession } from '../api/client';
 import { connectRealtime, disconnectRealtime, subscribeRealtime } from '../utils/realtime';
 import { isAdministratorRole } from '../utils/roles';
+import { millisecondsUntilManilaMidnight } from '../utils/dates';
 
 const AuthContext = createContext(null);
 
 function scheduleMidnightLogout(onExpire) {
-  const now = new Date();
-  const midnight = new Date(now);
-  midnight.setHours(24, 0, 0, 0);
-  const ms = midnight.getTime() - now.getTime();
+  const ms = millisecondsUntilManilaMidnight();
   return window.setTimeout(onExpire, ms);
 }
 

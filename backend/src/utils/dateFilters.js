@@ -10,7 +10,12 @@ import {
 function normalizeDateValue(value) {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(value);
   }
   const normalized = String(value).trim();
   return normalized ? normalized : null;

@@ -9,7 +9,7 @@ export const SQL_NOW = `(NOW() AT TIME ZONE '${APP_TIMEZONE}')`;
 
 /** Convert a timestamptz/timestamp SQL expression to a Manila calendar date. */
 export function sqlManilaDate(columnExpr) {
-  return `(${columnExpr} AT TIME ZONE '${APP_TIMEZONE}')::date`;
+  return `((${columnExpr} AT TIME ZONE 'UTC') AT TIME ZONE '${APP_TIMEZONE}')::date`;
 }
 
 /** Start of the current week (Monday) in Manila as a date expression. */
@@ -43,4 +43,14 @@ export function toManilaDateISO(value) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: APP_TIMEZONE,
   }).format(new Date(value));
+}
+
+/** Beginning of the Manila day (00:00:00) for a given date string. */
+export function manilaDayStart(dateStr) {
+  return new Date(`${dateStr}T00:00:00.000+08:00`).toISOString().replace("T", " ").replace("Z", "");
+}
+
+/** End of the Manila day (23:59:59) for a given date string. */
+export function manilaDayEnd(dateStr) {
+  return new Date(`${dateStr}T23:59:59.999+08:00`).toISOString().replace("T", " ").replace("Z", "");
 }

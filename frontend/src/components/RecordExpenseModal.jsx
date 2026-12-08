@@ -4,12 +4,12 @@ import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import Modal from "./Modal";
-import { todayISO } from "../utils/dates";
+import { formatDateLocale, todayInManila } from "../utils/dates";
 
 const DEFAULT_CATEGORIES = ["Truck Gas", "Motor Gas", "Foods", "Gas Refill"];
 
 function formatDisplayDate(isoDate) {
-  return new Date(isoDate).toLocaleDateString("en-PH", {
+  return formatDateLocale(isoDate, "en-PH", {
     weekday: "short",
     year: "numeric",
     month: "long",
@@ -33,7 +33,7 @@ export default function RecordExpenseModal({
   const [saving, setSaving] = useState(false);
   const [branchId, setBranchId] = useState(selectedBranchId || "");
   const expenseDate = useMemo(
-    () => (isEditing ? editingExpense.date : todayISO()),
+    () => (isEditing ? editingExpense.date : todayInManila()),
     [open, isEditing, editingExpense],
   );
 
@@ -169,7 +169,7 @@ export default function RecordExpenseModal({
             <input
               id="expense-date"
               type="text"
-              value={formatDisplayDate(expenseDate)}
+              value={formatDateLocale(expenseDate)}
               readOnly
               className="w-full text-sm p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 cursor-not-allowed"
             />

@@ -4,19 +4,17 @@ import { useToast } from "../context/ToastContext";
 import { Select } from "@mantine/core";
 import LocationSelect from "./LocationSelect";
 import { modalLabelClass, modalFieldClass, modalDisabledFieldClass } from "./formStyles";
+import { formatDateLocale, parseBusinessDate } from "../utils/dates";
 
 
 function formatDateLabel(dateValue) {
   if (!dateValue) return "Unknown date";
-
-  const parsed = new Date(dateValue);
-  if (Number.isNaN(parsed.getTime())) return "Unknown date";
-
-  return parsed.toLocaleDateString("en-PH", {
+  const formatted = formatDateLocale(dateValue, "en-PH", {
     month: "long",
     day: "numeric",
     year: "numeric",
   });
+  return formatted || "Unknown date";
 }
 
 function formatWeightClassLabel(weightClass) {
@@ -132,7 +130,9 @@ export default function SaleForm({
       .flatMap(([, productsForWeight]) => {
         const sortedProducts = [...productsForWeight].sort(
           (left, right) =>
-            new Date(left.created_at) - new Date(right.created_at),
+            (parseBusinessDate(left.created_at)?.getTime() ?? 0) -
+            (parseBusinessDate(right.created_at)?.getTime() ?? 0) ||
+          String(left.product_id).localeCompare(String(productId)),
         );
 
         if (sortedProducts.length === 1) {
@@ -246,7 +246,8 @@ export default function SaleForm({
       )
       .sort(
         (left, right) =>
-          new Date(left.created_at) - new Date(right.created_at) ||
+          (parseBusinessDate(left.created_at)?.getTime() ?? 0) -
+            (parseBusinessDate(right.created_at)?.getTime() ?? 0) ||
           String(left.product_id).localeCompare(String(right.product_id)),
       );
   }, [brand, products, purchaseTank, selectedWeight]);

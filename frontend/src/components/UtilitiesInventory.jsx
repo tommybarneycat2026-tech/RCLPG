@@ -7,6 +7,7 @@ import Modal from "./Modal";
 import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
+import { formatDateLocale, parseBusinessDate } from "../utils/dates";
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass, modalDisabledFieldClass } from "./formStyles";
 
 const emptyForm = { name: "", originalPrice: "", retailPrice: "", stockQuantity: "0", branchId: "" };
@@ -51,10 +52,10 @@ export default function UtilitiesInventory() {
     return [...rows].sort((a, b) => {
       const av = field === "original_price" || field === "retail_price" || field === "stock_quantity"
         ? Number(a[field] || 0)
-        : field === "created_at" ? new Date(a.created_at || 0).getTime() : String(a[field] || a.name || "");
+        : field === "created_at" ? (parseBusinessDate(a.created_at)?.getTime() ?? 0) : String(a[field] || a.name || "");
       const bv = field === "original_price" || field === "retail_price" || field === "stock_quantity"
         ? Number(b[field] || 0)
-        : field === "created_at" ? new Date(b.created_at || 0).getTime() : String(b[field] || b.name || "");
+        : field === "created_at" ? (parseBusinessDate(b.created_at)?.getTime() ?? 0) : String(b[field] || b.name || "");
       const result = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv), "en", { numeric: true });
       return sort.direction === "asc" ? result : -result;
     });
@@ -97,7 +98,7 @@ export default function UtilitiesInventory() {
         { label: "Original Price", value: formatCurrency(row.original_price) },
         { label: "Retail Price", value: formatCurrency(row.retail_price) },
         { label: "Stock", value: row.stock_quantity },
-        { label: "Date Created", value: new Date(row.created_at).toLocaleDateString() },
+        { label: "Date Created", value: formatDateLocale(row.created_at) },
       ],
       footer: isAdministrator ? (
         <>
@@ -197,7 +198,7 @@ export default function UtilitiesInventory() {
               <td className="p-3 text-center">{formatCurrency(row.original_price)}</td>
               <td className="p-3 text-center text-red-600">{formatCurrency(row.retail_price)}</td>
               <td className="p-3 text-center font-black">{row.stock_quantity}</td>
-              <td className="p-3 text-center">{new Date(row.created_at).toLocaleDateString()}</td>
+              <td className="p-3 text-center">{formatDateLocale(row.created_at)}</td>
               {isAdministrator && <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
                 <button type="button" onClick={() => openEdit(row)} className="mr-2 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold">Edit</button>
                 <button type="button" onClick={() => setDeleteTarget(row)} className="rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-600">Delete</button>

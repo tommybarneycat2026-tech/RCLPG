@@ -53,8 +53,9 @@ export const createPayment = [
 export const updateCreditPayment = [
   param('creditId').isUUID(),
   body('amount').isFloat({ min: 0.01 }).withMessage('Payment amount must be greater than zero'),
+  body('date').optional({ values: 'falsy' }).isISO8601().withMessage('Invalid date format'),
   asyncHandler(async (req, res) => {
-    const result = await creditService.updatePaymentRecord(req.params.creditId, req.body.amount);
+    const result = await creditService.updatePaymentRecord(req.params.creditId, req.body.amount, req.body.date || null);
     broadcastRealtime('credits:changed', { action: 'payment-updated', creditId: req.params.creditId, result });
     broadcastRealtime('sales:changed', { action: 'credit-payment-updated', creditId: req.params.creditId, result });
     res.json({ success: true, data: result });

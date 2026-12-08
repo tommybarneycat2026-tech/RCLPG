@@ -136,7 +136,7 @@ export async function createInstallmentPayment(saleId, amount, branchId = null) 
   }
 }
 
-export async function updatePaymentRecord(creditId, amount) {
+export async function updatePaymentRecord(creditId, amount, date = null) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -172,14 +172,25 @@ export async function updatePaymentRecord(creditId, amount) {
       throw new AppError(`Payment exceeds remaining balance of ${remaining.toFixed(2)}`, 400);
     }
 
-    const updated = await client.query(
-      `UPDATE credit_history
-       SET balance_paid = $2,
-           date_paid = NOW()
-       WHERE credit_id = $1
-       RETURNING credit_id, sales_id, payment_option, balance_paid, date_paid`,
-      [creditId, paid]
-    );
+    const dateValue = date
+      ? (String(date).includes("T") ? new Date(date).toISOString() : `${date}T00:00:00.000+08:00`)
+      : null;
+    const updated = dateValue
+      ? await client.query(
+          `UPDATE credit_history
+           SET balance_paid = $2,
+               date_paid = $3::timestamp
+           WHERE credit_id = $1
+           RETURNING credit_id, sales_id, payment_option, balance_paid, date_paid`,
+          [creditId, paid, new Date(dateValue).toISOString().replace("T", " ").replace("Z", "")],
+        )
+      : await client.query(
+          `UPDATE credit_history
+           SET balance_paid = $2
+           WHERE credit_id = $1
+           RETURNING credit_id, sales_id, payment_option, balance_paid, date_paid`,
+          [creditId, paid],
+        );
 
     await client.query('COMMIT');
     return updated.rows[0];

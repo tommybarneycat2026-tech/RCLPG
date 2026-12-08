@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import ModalOverlay from './ModalOverlay';
+import { getManilaYear } from '../utils/dates';
 
 const PERIODS = [
   { value: 'today', label: 'Today' },
@@ -17,7 +18,7 @@ export default function DownloadSalesReportModal({ onClose }) {
   const { showToast } = useToast();
   const [period, setPeriod] = useState('today');
   const [monthValue, setMonthValue] = useState('');
-  const [yearValue, setYearValue] = useState(String(new Date().getFullYear()));
+  const [yearValue, setYearValue] = useState(String(getManilaYear()));
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,7 +54,7 @@ export default function DownloadSalesReportModal({ onClose }) {
           showToast('Date Range Required', 'Select both start and end dates.', 'error');
           return;
         }
-        if (new Date(startDate) > new Date(endDate)) {
+        if (startDate > endDate) {
           showToast('Invalid Range', 'Start date cannot be after end date.', 'error');
           return;
         }
