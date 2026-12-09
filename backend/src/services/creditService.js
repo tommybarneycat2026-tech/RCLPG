@@ -1,6 +1,7 @@
 import pool, { query } from '../config/db.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { buildExportDateFilter } from '../utils/dateFilters.js';
+import { formatWeightLabel } from '../utils/constants.js';
 
 export const PAYMENT_OPTIONS = ['Fully Paid', 'Credit'];
 
@@ -310,7 +311,7 @@ export async function getCreditRegister(branchId = null, { period = null, startD
     total_paid: Number(row.total_paid),
     total_amount: Number(row.total_amount),
     remaining_credit: Number(row.remaining_credit),
-    product_details: `${row.brand} - ${row.weight_class}kg`,
+    product_details: `${row.brand} - ${formatWeightLabel(row.weight_class)}`,
   }));
 }
 
@@ -353,7 +354,7 @@ export async function getCreditSummary(saleId, branchId = null) {
     customer_name: sale.customer_name,
     customer_type_name: sale.customer_type_name,
     phone_number: sale.phone_number,
-    product_details: `${sale.brand} - ${sale.weight_class}kg`,
+    product_details: `${sale.brand} - ${formatWeightLabel(sale.weight_class)}`,
     total_cost: Number(sale.total_amount),
     total_paid: totalPaid,
     remaining_credit: remainingCredit,

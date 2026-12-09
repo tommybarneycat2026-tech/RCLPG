@@ -20,6 +20,7 @@ import useIsMobile from "../hooks/useIsMobile";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
 import { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
 import { ButtonLabel, PaginationButton } from "../components/ui/ButtonSpinner";
+import { formatWeightLabel } from "../utils/weightClass";
 
 // Utility stock tiers mirror the Utilities Inventory thresholds.
 function utilityHealth(stockQuantity) {
@@ -335,7 +336,7 @@ export default function DashboardPage() {
         { label: "Customer Type", value: sale.customer_type_name || "-" },
         { label: "Date", value: formatDateLocale(sale.log_date || sale.date_created || sale.date_paid) || "-" },
         { label: "Branch", value: <span className="font-bold text-green-600">{sale.branch_name || "-"}</span> },
-        { label: "Product", value: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}` },
+        { label: "Product", value: `${sale.brand} - ${formatWeightLabel(sale.weight_class)} - ${sale.product_status}` },
         { label: "Type", value: entrySummary.typeLabel },
         { label: "Traded", value: sale.lpg_tank_variant || "-" },
         { label: "Quantity", value: isPayment ? "—" : sale.sale_quantity },
@@ -407,7 +408,7 @@ export default function DashboardPage() {
   const lowStockItems = (metrics?.lowStockProducts || []).map((item) => ({
     key: item.product_id,
     title: item.brand,
-    subtitle: `${item.weight_class}kg - ${item.status === "Filled Tank" ? "Filled" : "Empty"}`,
+    subtitle: `${formatWeightLabel(item.weight_class)} - ${item.status === "Filled Tank" ? "Filled" : "Empty"}`,
     healthIndicator: item.health_indicator,
     stockQuantity: item.stock_quantity,
   }));
@@ -659,7 +660,7 @@ export default function DashboardPage() {
                     <span className="font-black text-red-600">{entrySummary.balancePaidLabel}</span>
                   </div>
                   <p className="mt-2 text-[11px] text-slate-500">
-                    {sale.brand} - {sale.weight_class}kg - {sale.product_status}
+                    {sale.brand} - {formatWeightLabel(sale.weight_class)} - {sale.product_status}
                   </p>
                 </button>
               );
@@ -699,7 +700,7 @@ export default function DashboardPage() {
                         {sale.branch_name || "-"}
                       </td>
                       <td className="p-3">
-                        {sale.brand} - {sale.weight_class}kg - {sale.product_status}
+                        {sale.brand} - {formatWeightLabel(sale.weight_class)} - {sale.product_status}
                       </td>
                       <td className="p-3">{entrySummary.typeLabel}</td>
                       <td className="p-3 text-center font-semibold text-indigo-700">

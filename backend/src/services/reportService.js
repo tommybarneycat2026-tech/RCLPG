@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { getManilaTodayISO } from "../utils/timezone.js";
+import { formatWeightLabel } from "../utils/constants.js";
 
 export function buildLocationSummaryRows(rows = []) {
   const locationTotals = new Map();
@@ -60,7 +61,7 @@ function mapRow(row) {
     customerName: row.customer_name,
     // Facebook profile and phone removed per request
     priceType: row.price_type,
-    productSpec: `${row.brand} - ${row.weight_class}kg - ${row.product_status}`,
+    productSpec: `${row.brand} - ${formatWeightLabel(row.weight_class)} - ${row.product_status}`,
     quantity: row.sale_quantity,
     unitPrice: isPayment ? Number(row.balance_paid) : Number(row.unit_price),
     totalAmount: isPayment ? Number(row.balance_paid) : Number(row.total_amount),
@@ -331,7 +332,7 @@ export async function buildSalesLogExcelBuffer(rows, title) {
       date: new Date(row.date_created).toLocaleDateString("en-PH", { timeZone: "Asia/Manila" }),
       customerName: row.customer_name,
       priceType: row.price_type,
-      productSpec: `${row.brand} - ${row.weight_class}kg - ${row.product_status}`,
+      productSpec: `${row.brand} - ${formatWeightLabel(row.weight_class)} - ${row.product_status}`,
       lpgTankVariant: row.lpg_tank_variant || "",
       quantity: row.sale_quantity,
       unitPrice: row.entry_type === 'payment' ? Number(row.balance_paid) : Number(row.unit_price),
@@ -749,7 +750,7 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
 
     const isPayment = row.entry_type === 'payment';
     const formattedDate = new Date(row.log_date || row.date_paid || row.date_created).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' });
-    const productSpec = `${row.weight_class || ''}kg - ${row.brand || ''}`.trim();
+    const productSpec = `${row.weight_class != null && row.weight_class !== '' ? formatWeightLabel(row.weight_class) : ''} - ${row.brand || ''}`.trim();
     const paymentType = isPayment ? 'Credit Payment' : row.payment_option || '';
     const qty = isPayment ? '' : row.sale_quantity != null ? String(row.sale_quantity) : '';
     const unitPrice = isPayment
@@ -851,7 +852,7 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
         const brandLabel = item.brand ? `${String(item.brand).trim()} ` : '';
         const weightClass = Number(item.weightClass ?? 0);
         const unitsSold = Number(item.unitsSold ?? 0);
-        doc.text(`${brandLabel} - ${weightClass.toFixed(weightClass % 1 === 0 ? 0 : 1)} kg`, mixX, mixY, { width: mixWidth * 0.6 });
+        doc.text(`${brandLabel} - ${item.weightClass != null && weightClass === 0 ? 'Canister' : `${weightClass.toFixed(weightClass % 1 === 0 ? 0 : 1)} kg`}`, mixX, mixY, { width: mixWidth * 0.6 });
         doc.text(String(unitsSold), mixX + mixWidth * 0.6, mixY, { width: mixWidth * 0.4, align: 'right' });
         mixY += 12;
       });

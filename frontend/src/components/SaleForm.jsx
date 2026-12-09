@@ -5,6 +5,12 @@ import { Select } from "@mantine/core";
 import LocationSelect from "./LocationSelect";
 import { modalLabelClass, modalFieldClass, modalDisabledFieldClass } from "./formStyles";
 import { formatDateLocale, parseBusinessDate } from "../utils/dates";
+import {
+  formatWeightLabelSpaced,
+  isCanisterWeight,
+  isProductTradeable,
+  weightSortValue,
+} from "../utils/weightClass";
 
 
 function formatDateLabel(dateValue) {
@@ -18,11 +24,7 @@ function formatDateLabel(dateValue) {
 }
 
 function formatWeightClassLabel(weightClass) {
-  const normalized = Number(weightClass);
-  const displayValue = Number.isInteger(normalized)
-    ? `${normalized}`    : normalized.toFixed(1).replace(/\.0$/, "");
-
-  return `Weight - ${displayValue} kg`;
+  return `Weight - ${formatWeightLabelSpaced(weightClass)}`;
 }
 
 function getWeightClassColor(weightClass) {
@@ -113,8 +115,18 @@ export default function SaleForm({
 
   const productStatus = isFilled ? "Filled Tank" : "Empty Cylinder";
 
+  // The sale is recorded against the sale's branch inventory (the customer's
+  // branch, or the selected branch for a new customer), so only offer stock
+  // entries that exist in that branch.
+  const branchProducts = useMemo(
+    () => (branchId
+      ? products.filter((p) => !p.branch_id || String(p.branch_id) === String(branchId))
+      : products),
+    [products, branchId],
+  );
+
   const filteredProducts = useMemo(() => {
-    const matchedProducts = products.filter(
+    const matchedProducts = branchProducts.filter(
       (p) => p.status === productStatus && p.brand === brand,
     );
 
@@ -126,7 +138,7 @@ export default function SaleForm({
     });
 
     return Array.from(groupedProducts.entries())
-      .sort(([left], [right]) => Number(left) - Number(right))
+      .sort(([left], [right]) => weightSortValue(left) - weightSortValue(right))
       .flatMap(([, productsForWeight]) => {
         const sortedProducts = [...productsForWeight].sort(
           (left, right) =>
@@ -153,7 +165,7 @@ export default function SaleForm({
 
         return sortedProducts.slice(firstAvailableIndex);
       });
-  }, [products, productStatus, brand]);
+  }, [branchProducts, productStatus, brand]);
 
   const groupedProductOptions = useMemo(() => {
     // Group products by exact weight class value. Each group's options
@@ -173,10 +185,10 @@ export default function SaleForm({
     });
 
     return Array.from(grouped.entries())
-      .sort(([a], [b]) => Number(a) - Number(b))
+      .sort(([a], [b]) => weightSortValue(a) - weightSortValue(b))
       .map(([weightClass, options]) => ({
         weightClass,
-        displayLabel: `${Number.isInteger(Number(weightClass)) ? Number(weightClass) : Number(weightClass).toFixed(1).replace(/\.0$/, '')} kg`,
+        displayLabel: formatWeightLabelSpaced(weightClass),
         color: options[0]?.weightColor || "#334155",
         options,
       }));
@@ -196,22 +208,35 @@ export default function SaleForm({
     return group ? group.options : [];
   }, [weightGroups, selectedWeight]);
 
-  // Searchable customer list: dedupe by name (case-insensitive) so
-  // customers with multiple historical records only appear once, sorted
-  // alphabetically. Mantine's Select performs case-insensitive partial
-  // matching as the user types.
+  // A specific branch is selected when the prop is set and not "all"; the
+  // customer dropdown then only lists that branch's customers.
+  const customerBranchFilter =
+    selectedBranchId && selectedBranchId !== "all" ? String(selectedBranchId) : "";
+
+  // Searchable customer dropdown: filtered to the selected branch, deduped by
+  // name (case-insensitive) within a branch so customers with multiple
+  // historical records only appear once, sorted alphabetically. When every
+  // branch is shown, the branch name is added so same-named customers in
+  // different branches can be told apart. Mantine's Select performs
+  // case-insensitive partial matching as the user types.
   const customerOptions = useMemo(() => {
     const seen = new Map();
     customers.forEach((c) => {
-      const key = c.name?.trim().toLowerCase();
-      if (key && !seen.has(key)) {
-        seen.set(key, { value: c.customer_id, label: c.name });
+      if (customerBranchFilter && String(c.branch_id || "") !== customerBranchFilter) return;
+      const name = c.name?.trim();
+      if (!name) return;
+      const key = `${name.toLowerCase()}::${customerBranchFilter ? "" : c.branch_id || ""}`;
+      if (!seen.has(key)) {
+        const label = !customerBranchFilter && c.branch_name
+          ? `${c.name} (${c.branch_name})`
+          : c.name;
+        seen.set(key, { value: c.customer_id, label });
       }
     });
     return Array.from(seen.values()).sort((a, b) =>
       a.label.localeCompare(b.label),
     );
-  }, [customers]);
+  }, [customers, customerBranchFilter]);
 
   useEffect(() => {
     if (mode !== "existing" || !customerId) return;
@@ -236,7 +261,7 @@ export default function SaleForm({
   const emptyTankOptions = useMemo(() => {
     if (!purchaseTank || !brand || !selectedWeight) return [];
 
-    return products
+    return branchProducts
       .filter(
         (product) =>
           product.status === "Empty Cylinder" &&
@@ -249,7 +274,7 @@ export default function SaleForm({
             (parseBusinessDate(right.created_at)?.getTime() ?? 0) ||
           String(left.product_id).localeCompare(String(right.product_id)),
       );
-  }, [brand, products, purchaseTank, selectedWeight]);
+  }, [brand, branchProducts, purchaseTank, selectedWeight]);
 
   const selectedEmptyTank = useMemo(
     () =>
@@ -272,13 +297,24 @@ export default function SaleForm({
       : selectedEmptyTank?.wholesale_price ?? 0,
   );
 
-  const shouldEnableLpgField = !purchaseTank && isFilled;
+  // A non-tradeable Canister has no tank swap: it is always sold as a filled
+  // canister, with no Purchase Tank and no Customer LPG trade-in.
+  const isNonTradeableCanister =
+    isCanisterWeight(selectedWeight) && !isProductTradeable(selectedProduct);
+
+  const shouldEnableLpgField = !purchaseTank && isFilled && !isNonTradeableCanister;
   const customerLpgValue = shouldEnableLpgField ? lpgTankVariant : "N/A";
   const total = Number(quantity) * Number(unitPrice);
 
   useEffect(() => {
     if (!brand && brands.length) setBrand(brands[0]);
   }, [brand, brands]);
+
+  useEffect(() => {
+    if (!isNonTradeableCanister) return;
+    if (!isFilled) setIsFilled(true);
+    if (purchaseTank) setPurchaseTank(false);
+  }, [isNonTradeableCanister, isFilled, purchaseTank]);
 
   useEffect(() => {
     if (!initialValues?.emptyTankProductId) {
@@ -395,6 +431,8 @@ export default function SaleForm({
       return;
     }
 
+    const effectivePurchaseTank = isNonTradeableCanister ? false : purchaseTank;
+
     onSubmit({
       customerId: mode === "existing" ? customerId : undefined,
       customerName,
@@ -412,17 +450,17 @@ export default function SaleForm({
       quantity: Number(quantity),
       unitPrice: Number(unitPrice),
       isFilled,
-      purchaseTank,
-      is_purchased_tank: purchaseTank,
+      purchaseTank: effectivePurchaseTank,
+      is_purchased_tank: effectivePurchaseTank,
       brand,
       lpgTankVariant: shouldEnableLpgField ? lpgTankVariant : undefined,
-      emptyTankProductId: purchaseTank ? selectedEmptyTankId || undefined : undefined,
-      emptyTankBrand: purchaseTank && selectedEmptyTank ? selectedEmptyTank.brand : undefined,
-      emptyTankWeightClass: purchaseTank && selectedEmptyTank ? selectedEmptyTank.weight_class : undefined,
-      emptyTankInitialPrice: purchaseTank ? emptyTankInitialPrice : undefined,
-      filledTankInitialPrice: purchaseTank ? filledTankInitialPrice : undefined,
-      emptyTankUnitPrice: purchaseTank ? emptyTankUnitPrice : undefined,
-      filledTankUnitPrice: purchaseTank ? filledTankUnitPrice : undefined,
+      emptyTankProductId: effectivePurchaseTank ? selectedEmptyTankId || undefined : undefined,
+      emptyTankBrand: effectivePurchaseTank && selectedEmptyTank ? selectedEmptyTank.brand : undefined,
+      emptyTankWeightClass: effectivePurchaseTank && selectedEmptyTank ? selectedEmptyTank.weight_class : undefined,
+      emptyTankInitialPrice: effectivePurchaseTank ? emptyTankInitialPrice : undefined,
+      filledTankInitialPrice: effectivePurchaseTank ? filledTankInitialPrice : undefined,
+      emptyTankUnitPrice: effectivePurchaseTank ? emptyTankUnitPrice : undefined,
+      filledTankUnitPrice: effectivePurchaseTank ? filledTankUnitPrice : undefined,
       branchId,
       customerType: mode === "new" ? customerType : undefined,
       customerTypeId: mode === "new" ? customerTypeId : undefined,
@@ -513,16 +551,24 @@ export default function SaleForm({
             <Select
               id="customer-select"
               label="Customer Name"
-              placeholder="Search or select a customer..."
+              placeholder="Select a customer or type to search..."
               data={customerOptions}
               value={customerId || null}
               onChange={(value) => setCustomerId(value || "")}
               searchable
-              nothingFoundMessage="No matching customers"
+              clearable
+              openOnFocus
+              maxDropdownHeight={260}
+              nothingFoundMessage={
+                customerOptions.length ? "No matching customers" : "No customers in this branch"
+              }
               required
+              radius="md"
+              size="md"
+              comboboxProps={{ shadow: "md", zIndex: 1000 }}
               classNames={{
                 label: modalLabelClass,
-                input: "font-sans font-light",
+                input: "font-sans font-light text-sm border-slate-200 cursor-pointer",
               }}
             />
           ) : (
@@ -637,18 +683,25 @@ export default function SaleForm({
                 type="checkbox"
                 checked={isFilled}
                 onChange={(e) => setIsFilled(e.target.checked)}
+                disabled={isNonTradeableCanister}
               />
               Filled
             </label>
-            <label className="inline-flex items-center gap-2 text-sm">
+            <label className={`inline-flex items-center gap-2 text-sm ${isNonTradeableCanister ? "text-slate-400" : ""}`}>
               <input
                 type="checkbox"
-                checked={purchaseTank}
+                checked={isNonTradeableCanister ? false : purchaseTank}
                 onChange={(e) => setPurchaseTank(e.target.checked)}
+                disabled={isNonTradeableCanister}
               />
               Purchase Tank
             </label>
           </div>
+          {isNonTradeableCanister && (
+            <p className="text-[11px] text-slate-500">
+              Non-tradeable canister: sold as a filled canister with no tank swap.
+            </p>
+          )}
         </fieldset>
 
         <div className="space-y-3">
@@ -734,7 +787,7 @@ export default function SaleForm({
             </div>
           </div>
 
-          {purchaseTank && (
+          {purchaseTank && !isNonTradeableCanister && (
             <div className="space-y-2">
               <label
                 htmlFor="empty-tank"

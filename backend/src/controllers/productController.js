@@ -1,6 +1,6 @@
 import { body, param, query as q } from "express-validator";
 import * as productService from "../services/productService.js";
-import { PRODUCT_STATUSES, WEIGHT_CLASSES } from "../utils/constants.js";
+import { PRODUCT_STATUSES, PRODUCT_WEIGHT_CLASSES } from "../utils/constants.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { isAdministratorRole } from "../utils/roles.js";
 import { broadcastRealtime } from "../utils/realtime.js";
@@ -40,9 +40,10 @@ export const listProducts = [
 export const createProduct = [
   body("brand").trim().notEmpty().withMessage("Brand is required"),
   body("weightClass")
-    .custom((value) => WEIGHT_CLASSES.includes(Number(value)))
+    .custom((value) => value !== "" && value !== null && PRODUCT_WEIGHT_CLASSES.includes(Number(value)))
     .withMessage("Invalid weight class"),
   body("status").isIn(PRODUCT_STATUSES).withMessage("Invalid status"),
+  body("isTradeable").optional().isBoolean().withMessage("Tradeable must be true or false"),
   body("stockQuantity")
     .isInt({ min: 0 })
     .withMessage("Stock must be 0 or greater"),
@@ -61,6 +62,7 @@ export const createProduct = [
       brand: req.body.brand,
       weightClass: req.body.weightClass,
       status: req.body.status,
+      isTradeable: req.body.isTradeable,
       stockQuantity: req.body.stockQuantity,
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,
@@ -76,8 +78,9 @@ export const updateProduct = [
   body("brand").optional().trim().notEmpty(),
   body("weightClass")
     .optional()
-    .custom((value) => WEIGHT_CLASSES.includes(Number(value))),
+    .custom((value) => value !== "" && value !== null && PRODUCT_WEIGHT_CLASSES.includes(Number(value))),
   body("status").optional().isIn(PRODUCT_STATUSES),
+  body("isTradeable").optional().isBoolean(),
   body("stockQuantity").optional().isInt({ min: 0 }),
   body("regularRetail").optional().isFloat({ min: 0 }),
   body("wholesalePrice").optional().isFloat({ min: 0 }),
@@ -89,6 +92,7 @@ export const updateProduct = [
       brand: req.body.brand,
       weightClass: req.body.weightClass,
       status: req.body.status,
+      isTradeable: req.body.isTradeable,
       stockQuantity: req.body.stockQuantity,
       regularRetail: req.body.regularRetail,
       wholesalePrice: req.body.wholesalePrice,

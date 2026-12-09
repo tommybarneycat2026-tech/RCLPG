@@ -13,13 +13,21 @@ import useIsMobile from "../hooks/useIsMobile";
 import { useSearchParams } from "react-router-dom";
 import { formatDateLocale, parseBusinessDate } from "../utils/dates";
 import { ButtonLabel } from "../components/ui/ButtonSpinner";
+import {
+  PRODUCT_WEIGHT_CLASSES,
+  formatWeightLabel,
+  formatWeightLabelSpaced,
+  isCanisterWeight,
+  weightSortValue,
+} from "../utils/weightClass";
 
-const WEIGHTS = [2.7, 5, 11, 22, 50];
+const WEIGHTS = PRODUCT_WEIGHT_CLASSES;
 const STATUSES = ["Filled Tank", "Empty Cylinder"];
 
 const emptyForm = {
   brand: "Regasco",
   weightClass: 11,
+  isTradeable: false,
   status: "Filled Tank",
   stockQuantity: 0,
   regularRetail: "",
@@ -223,7 +231,13 @@ export default function InventoryPage() {
       details: [
         { label: "Brand", value: product.brand || "-" },
         { label: "Status", value: product.status || "-" },
-        { label: "Weight", value: `${product.weight_class}kg` },
+        { label: "Weight", value: formatWeightLabel(product.weight_class) },
+        {
+          label: "Tradeable",
+          value: isCanisterWeight(product.weight_class)
+            ? (product.is_tradeable === false ? "No" : "Yes")
+            : null,
+        },
         { label: "Stock", value: product.stock_quantity },
         { label: "Health", value: product.health_indicator || "-" },
         { label: "Consumer Price", value: formatCurrency(product.regular_retail) },
@@ -251,10 +265,13 @@ export default function InventoryPage() {
     e.preventDefault();
     try {
       setSaving(true);
+      const isCanister = isCanisterWeight(form.weightClass);
+      const isTradeable = isCanister ? Boolean(form.isTradeable) : true;
       await api.createProduct({
         brand: form.brand,
         weightClass: Number(form.weightClass),
-        status: form.status,
+        isTradeable,
+        status: isTradeable ? form.status : "Filled Tank",
         stockQuantity: Number(form.stockQuantity),
         regularRetail: Number(form.regularRetail),
         wholesalePrice: Number(form.wholesalePrice),
@@ -277,10 +294,13 @@ export default function InventoryPage() {
     if (!editProduct) return;
     try {
       setSaving(true);
+      const isCanister = isCanisterWeight(editProduct.weight_class);
+      const isTradeable = isCanister ? editProduct.is_tradeable !== false : true;
       await api.updateProduct(editProduct.product_id, {
         brand: editProduct.brand,
         weightClass: Number(editProduct.weight_class),
-        status: editProduct.status,
+        isTradeable,
+        status: isTradeable ? editProduct.status : "Filled Tank",
         stockQuantity: Number(editProduct.stock_quantity),
         regularRetail: Number(editProduct.regular_retail),
         wholesalePrice: Number(editProduct.wholesale_price),
@@ -346,7 +366,7 @@ export default function InventoryPage() {
     });
 
     const sections = Array.from(groupedByWeight.entries())
-      .sort(([left], [right]) => Number(left) - Number(right))
+      .sort(([left], [right]) => weightSortValue(left) - weightSortValue(right))
       .map(([weightClass, weightProducts]) => {
         const sortedByCreated = [...weightProducts].sort((a, b) => {
           const aDate = parseBusinessDate(a.created_at)?.getTime() ?? 0;
@@ -380,7 +400,9 @@ export default function InventoryPage() {
           >
             <div className="border-b border-slate-100 bg-slate-50 px-3 py-2">
               <h5 className="text-xs font-bold uppercase text-slate-700 tracking-wider">
-                Weight - {weightClass} kg
+                {isCanisterWeight(weightClass)
+                  ? "Weight - Canister"
+                  : `Weight - ${formatWeightLabelSpaced(weightClass)}`}
               </h5>
             </div>
             <div>
@@ -642,17 +664,40 @@ export default function InventoryPage() {
                 <select
                   id="weight"
                   value={form.weightClass}
-                  onChange={(e) =>
-                    setForm({ ...form, weightClass: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const nextWeight = e.target.value;
+                    const nextIsCanister = isCanisterWeight(nextWeight);
+                    setForm({
+                      ...form,
+                      weightClass: nextWeight,
+                      isTradeable: nextIsCanister ? form.isTradeable : false,
+                      status: nextIsCanister && !form.isTradeable ? "Filled Tank" : form.status,
+                    });
+                  }}
                   className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
                 >
                   {WEIGHTS.map((w) => (
                     <option key={w} value={w}>
-                      {w}kg
+                      {formatWeightLabel(w)}
                     </option>
                   ))}
                 </select>
+                {isCanisterWeight(form.weightClass) && (
+                  <label className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.isTradeable)}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          isTradeable: e.target.checked,
+                          status: e.target.checked ? form.status : "Filled Tank",
+                        })
+                      }
+                    />
+                    Tradeable
+                  </label>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -665,9 +710,10 @@ export default function InventoryPage() {
                 </label>
                 <select
                   id="status"
-                  value={form.status}
+                  value={isCanisterWeight(form.weightClass) && !form.isTradeable ? "Filled Tank" : form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  className="w-full text-xs p-2.5 border border-slate-200 rounded-xl"
+                  disabled={isCanisterWeight(form.weightClass) && !form.isTradeable}
+                  className="w-full text-xs p-2.5 border border-slate-200 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   {STATUSES.map((s) => (
                     <option key={s}>{s}</option>
@@ -792,37 +838,63 @@ export default function InventoryPage() {
                 required
               />
             </label>
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="text-xs font-bold uppercase text-slate-500">
                 Weight
               </span>
               <select
-                value={editProduct.weight_class}
-                onChange={(e) =>
+                value={Number(editProduct.weight_class)}
+                onChange={(e) => {
+                  const nextWeight = e.target.value;
+                  const nextIsCanister = isCanisterWeight(nextWeight);
+                  const nextTradeable = nextIsCanister ? editProduct.is_tradeable !== false : true;
                   setEditProduct({
                     ...editProduct,
-                    weight_class: e.target.value,
-                  })
-                }
+                    weight_class: nextWeight,
+                    is_tradeable: nextTradeable,
+                    status: nextIsCanister && !nextTradeable ? "Filled Tank" : editProduct.status,
+                  });
+                }}
                 className="w-full p-2 border rounded-lg"
               >
                 {WEIGHTS.map((w) => (
                   <option key={w} value={w}>
-                    {w}kg
+                    {formatWeightLabel(w)}
                   </option>
                 ))}
               </select>
-            </label>
+              {isCanisterWeight(editProduct.weight_class) && (
+                <label className="mt-2 inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={editProduct.is_tradeable !== false}
+                    onChange={(e) =>
+                      setEditProduct({
+                        ...editProduct,
+                        is_tradeable: e.target.checked,
+                        status: e.target.checked ? editProduct.status : "Filled Tank",
+                      })
+                    }
+                  />
+                  Tradeable
+                </label>
+              )}
+            </div>
             <label className="space-y-1">
               <span className="text-xs font-bold uppercase text-slate-500">
                 Status
               </span>
               <select
-                value={editProduct.status}
+                value={
+                  isCanisterWeight(editProduct.weight_class) && editProduct.is_tradeable === false
+                    ? "Filled Tank"
+                    : editProduct.status
+                }
                 onChange={(e) =>
                   setEditProduct({ ...editProduct, status: e.target.value })
                 }
-                className="w-full p-2 border rounded-lg"
+                disabled={isCanisterWeight(editProduct.weight_class) && editProduct.is_tradeable === false}
+                className="w-full p-2 border rounded-lg disabled:bg-slate-100 disabled:text-slate-500"
               >
                 {STATUSES.map((s) => (
                   <option key={s}>{s}</option>
@@ -947,7 +1019,7 @@ export default function InventoryPage() {
                 <strong>Brand:</strong> {archiveTarget.brand}
               </p>
               <p>
-                <strong>Weight Class:</strong> {archiveTarget.weight_class}kg
+                <strong>Weight Class:</strong> {formatWeightLabel(archiveTarget.weight_class)}
               </p>
               <p>
                 <strong>Tank Status:</strong> {archiveTarget.status}
@@ -995,7 +1067,7 @@ export default function InventoryPage() {
           <p className="text-sm text-slate-600">
             Permanently delete product{" "}
             <strong>{deleteTarget.product_id}</strong> ({deleteTarget.brand}{" "}
-            {deleteTarget.weight_class}kg)? This action cannot be undone.
+            {formatWeightLabel(deleteTarget.weight_class)})? This action cannot be undone.
           </p>
         </Modal>
       )}

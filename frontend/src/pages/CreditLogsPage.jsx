@@ -11,6 +11,7 @@ import useDebounce from '../hooks/useDebounce';
 import useIsMobile from '../hooks/useIsMobile';
 import { formatDateISO, formatDateTimeLocale, parseBusinessDate } from '../utils/dates';
 import { ButtonLabel } from '../components/ui/ButtonSpinner';
+import { formatWeightLabel } from "../utils/weightClass";
 
 function CreditStatusBadge({ status }) {
   const isPaid = status === 'Paid';
@@ -423,7 +424,7 @@ export default function CreditLogsPage() {
               >
                 <option value="">All Weights</option>
                 {weightOptions.map((weight) => (
-                  <option key={weight} value={weight}>{weight}kg</option>
+                  <option key={weight} value={weight}>{formatWeightLabel(weight)}</option>
                 ))}
               </select>
             </label>

@@ -1,5 +1,18 @@
 export const BRANDS = ['Regasco', 'Pryce', 'Seagas'];
 export const WEIGHT_CLASSES = [2.7, 5, 11, 22, 50];
+// Canister is a special LPG tank type stored as weight_class = 0.
+export const CANISTER_WEIGHT_CLASS = 0;
+export const PRODUCT_WEIGHT_CLASSES = [CANISTER_WEIGHT_CLASS, ...WEIGHT_CLASSES];
+
+export function isCanisterWeight(weightClass) {
+  return weightClass !== null && weightClass !== undefined && weightClass !== ''
+    && Number(weightClass) === CANISTER_WEIGHT_CLASS;
+}
+
+export function formatWeightLabel(weightClass) {
+  if (isCanisterWeight(weightClass)) return 'Canister';
+  return `${Number(weightClass)}kg`;
+}
 export const PRODUCT_STATUSES = ['Filled Tank', 'Empty Cylinder'];
 export const HEALTH_INDICATORS = ['Good Stock', 'Low Stock', 'Out of Stock'];
 export const SALE_STATUSES = ['Dropped', 'Active', 'Finished', 'Archived'];
@@ -23,11 +36,11 @@ export function getMidnightExpiry() {
 
 export function formatProductLabel(product) {
   const statusShort = product.status === 'Filled Tank' ? 'Filled' : 'Empty';
-  return `${product.weight_class}kg [${statusShort}] - Stock: ${product.stock_quantity}`;
+  return `${formatWeightLabel(product.weight_class)} [${statusShort}] - Stock: ${product.stock_quantity}`;
 }
 
 export function formatProductSpec(product) {
-  return `${product.brand} - ${product.weight_class}kg - ${product.status}`;
+  return `${product.brand} - ${formatWeightLabel(product.weight_class)} - ${product.status}`;
 }
 
 export const currencyFormatter = new Intl.NumberFormat('en-PH', {

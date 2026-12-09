@@ -1,0 +1,16 @@
+/* Branch-switch screen wash: fades in to white while the chosen card zooms through.
+   Eases in like the zoom (cubic-bezier from ZoomThroughTransition). */
+@keyframes branch-selector-wash-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.branch-selector-wash-fade-in {
+  animation-name: branch-selector-wash-fade-in;
+  animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0);
+  animation-fill-mode: both;
+}

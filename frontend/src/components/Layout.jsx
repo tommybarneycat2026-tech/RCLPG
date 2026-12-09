@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import StaffProfileModal from "./StaffProfileModal";
-import BranchSwitcherFab from "./BranchSwitcherFab";
+import BranchSelectorPanel, { BranchSelectorButton } from "./BranchSelectorMenu";
 import Logo from "../../RCLPG_Logo.jpg";
 import { DesktopSalesLogNavDropdown, MobileSalesLogNavDropdown } from "./SalesLogNavDropdown";
 import { DesktopInventoryNavDropdown, MobileInventoryNavDropdown } from "./InventoryNavDropdown";
 import { getManilaYear } from "../utils/dates";
 
 const navClass = ({ isActive }) =>
-  `px-4 py-2.5 text-sm font-semibold rounded-xl transition ${
+  `px-3 py-2.5 text-sm font-semibold rounded-xl whitespace-nowrap transition ${
     isActive
       ? "text-red-600 bg-red-50"
       : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
@@ -40,6 +40,9 @@ export default function Layout({ children }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const closeBranchMenu = useCallback(() => setBranchMenuOpen(false), []);
+  const currentBranchLabel = currentBranch?.name || (admin?.branchId ? "Assigned Branch" : "All Branches");
 
   const handleLogout = () => {
     logout();
@@ -50,7 +53,7 @@ export default function Layout({ children }) {
     <div className="min-h-full flex flex-col">
       <header className="sticky top-0 z-40 w-full bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="grid h-24 grid-cols-[2fr_auto_1fr] items-center gap-4">
+          <div className="grid h-24 grid-cols-[auto_1fr_auto] items-center gap-4">
             <div className="flex items-center space-x-4">
               <img
                 src={Logo}
@@ -65,12 +68,12 @@ export default function Layout({ children }) {
                   RCLPG Portal
                 </span>
                 <span className="text-[11px] text-red-600 font-bold tracking-wider uppercase mt-1">
-                  {currentBranch?.name || (admin?.branchId ? 'Assigned Branch' : 'All Branches')}
+                  {currentBranchLabel}
                 </span>
               </div>
             </div>
 
-            <nav className="hidden xl:inline-flex items-center justify-center space-x-1 justify-self-center" aria-label="Main Navigation">
+            <nav className="hidden xl:inline-flex items-center justify-center gap-0.5 justify-self-center" aria-label="Main Navigation">
               <NavLink to="/dashboard" className={navClass} end>
                 Dashboard &amp; Sales
               </NavLink>
@@ -81,7 +84,13 @@ export default function Layout({ children }) {
               </NavLink>
             </nav>
 
-            <div className="hidden xl:flex items-center justify-end space-x-2 justify-self-end">
+            <div className="hidden xl:flex items-center justify-end gap-2 justify-self-end">
+              {isAdministrator && (
+                <BranchSelectorButton
+                  open={branchMenuOpen}
+                  onClick={() => setBranchMenuOpen((current) => !current)}
+                />
+              )}
               {isAdministrator ? (
                 <NavLink
                   to="/admin/profile"
@@ -157,6 +166,19 @@ export default function Layout({ children }) {
               </button>
             </div>
             <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-label="Mobile Navigation">
+              {isAdministrator && (
+                <div className="pb-2">
+                  <BranchSelectorButton
+                    fullWidth
+                    open={branchMenuOpen}
+                    currentName={currentBranchLabel}
+                    onClick={() => {
+                      setMobileOpen(false);
+                      setBranchMenuOpen(true);
+                    }}
+                  />
+                </div>
+              )}
               <NavLink
                 to="/dashboard"
                 end
@@ -223,7 +245,7 @@ export default function Layout({ children }) {
         </p>
       </footer>
 
-      <BranchSwitcherFab />
+      <BranchSelectorPanel open={branchMenuOpen} onClose={closeBranchMenu} />
 
       {profileOpen && !isAdministrator && (
         <StaffProfileModal onClose={() => setProfileOpen(false)} onLogout={handleLogout} />

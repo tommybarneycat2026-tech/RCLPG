@@ -15,7 +15,7 @@ import {
   calculateNetIncomeComponents,
 } from "./reportSummary.js";
 import { getSalesLogBalancePaid } from "../utils/salesLogEntries.js";
-import { WEIGHT_CLASSES } from "../utils/constants.js";
+import { CANISTER_WEIGHT_CLASS, WEIGHT_CLASSES } from "../utils/constants.js";
 
 function buildDateFilter(period, startDate, endDate, dateColumn = "sr.date_created") {
   return buildExportDateFilter(period, startDate, endDate, dateColumn);
@@ -564,10 +564,24 @@ async function applySaleStockEffect(
 ) {
   const product = await productService.getProductById(productId, client, branchId);
   if (!product) {
-    throw new AppError("Selected product is unavailable", 400);
+    throw new AppError("Selected product is not stocked in this sale's branch", 400);
   }
 
   if (product.status === "Filled Tank") {
+    // Non-tradeable canisters have no trade-in: only the filled stock is
+    // deducted and no lpg_tank_variant is stored, so a reversal simply
+    // restores the filled stock.
+    if (product.is_tradeable === false) {
+      if (quantity > product.stock_quantity) {
+        throw new AppError(
+          `Insufficient stock. Available: ${product.stock_quantity}, requested: ${quantity}`,
+          400,
+        );
+      }
+      await productService.adjustStock(productId, -quantity, client, branchId);
+      return null;
+    }
+
     if (purchaseTank) {
       if (quantity > product.stock_quantity) {
         throw new AppError(
@@ -1251,7 +1265,7 @@ export async function getSalesReportAnalytics(period, startDate, endDate, branch
   const productMixMap = new Map(
     productMixResult.rows.map((row) => [Number(row.weight_class), Number(row.units_sold)]),
   );
-  const productMix = WEIGHT_CLASSES.map((weightClass) => ({
+  const productMix = [...WEIGHT_CLASSES, CANISTER_WEIGHT_CLASS].map((weightClass) => ({
     weightClass: Number(weightClass),
     unitsSold: productMixMap.get(Number(weightClass)) || 0,
   }));
@@ -1344,15 +1358,30 @@ export async function getSalesReport({
 
   const brandMetrics = await getBrandSalesMetrics({ quickFilter, startDate, endDate, branchId });
 
+  const productMix = weightMix.rows.map((row) => ({
+    brand: row.brand,
+    weightClass: Number(row.weight_class),
+    unitsSold: row.units_sold,
+    revenue: Number(row.revenue),
+  }));
+
+  // Always show a Canister bar on the dashboard, even before any canister
+  // has been sold in the selected period.
+  if (!productMix.some((item) => item.weightClass === CANISTER_WEIGHT_CLASS)) {
+    productMix.push({ brand: null, weightClass: CANISTER_WEIGHT_CLASS, unitsSold: 0, revenue: 0 });
+  }
+
+  const mixUnitsTotal = productMix.reduce((sum, item) => sum + Number(item.unitsSold || 0), 0);
+  productMix.forEach((item) => {
+    item.percentage = mixUnitsTotal > 0
+      ? Number(((Number(item.unitsSold || 0) / mixUnitsTotal) * 100).toFixed(1))
+      : 0;
+  });
+
   return {
     brandMetrics,
     summary: summary.reportSummary,
-    productMix: weightMix.rows.map((row) => ({
-      brand: row.brand,
-      weightClass: Number(row.weight_class),
-      unitsSold: row.units_sold,
-      revenue: Number(row.revenue),
-    })),
+    productMix,
   };
 }
 

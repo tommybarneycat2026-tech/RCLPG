@@ -1,7 +1,24 @@
 import pool, { query } from "../config/db.js";
 import { AppError } from "../middleware/errorHandler.js";
-import { computeHealthIndicator } from "../utils/constants.js";
+import { computeHealthIndicator, formatWeightLabel, isCanisterWeight } from "../utils/constants.js";
 import { ensureBrand } from "./brandService.js";
+
+function parseOptionalBoolean(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "boolean") return value;
+  return String(value).toLowerCase() === "true";
+}
+
+// Only Canister products may be non-tradeable; every other weight class keeps
+// the filled-to-empty tank swap. A non-tradeable Canister only exists as a
+// Filled Tank, since no empty is ever traded in for it.
+function resolveTradeRules({ weightClass, isTradeable, status }) {
+  if (!isCanisterWeight(weightClass)) {
+    return { isTradeable: true, status };
+  }
+  const tradeable = isTradeable === true;
+  return { isTradeable: tradeable, status: tradeable ? status : "Filled Tank" };
+}
 
 async function generateProductId() {
   const result = await query(
@@ -32,6 +49,7 @@ function normalizeProduct(product) {
   return {
     ...product,
     weight_class: Number(product.weight_class),
+    is_tradeable: product.is_tradeable !== false,
     regular_retail: Number(product.regular_retail),
     wholesale_price: Number(product.wholesale_price),
     initial_price: Number(product.initial_price),
@@ -106,14 +124,15 @@ export async function listProducts({
   const branchClause = branchId ? `AND bi.branch_id = $${params.length}` : '';
 
   const result = await query(
-    `SELECT p.product_id, p.brand, p.weight_class, bi.branch_id, br.name AS branch_name,
+    `SELECT p.product_id, p.brand, p.weight_class, p.is_tradeable, bi.branch_id, br.name AS branch_name,
             bi.status, bi.stock_quantity, bi.health_indicator,
             bi.regular_retail, bi.wholesale_price, bi.initial_price,
             bi.is_archived, bi.archived_at, p.created_at, bi.updated_at
      FROM lpg_products p
      JOIN branch_inventory bi ON bi.product_id = p.product_id
      JOIN branches br ON br.branch_id = bi.branch_id
-     WHERE ($1 = '' OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2)
+     WHERE ($1 = '' OR p.brand ILIKE $2 OR CAST(p.weight_class AS text) ILIKE $2 OR bi.status ILIKE $2
+            OR (p.weight_class = 0 AND 'Canister' ILIKE $2))
        ${brandClause.replace('brand', 'p.brand')}
        ${conditionClause.replaceAll('status', 'bi.status')}
        ${archivedClause.replaceAll('is_archived', 'bi.is_archived')}
@@ -172,6 +191,11 @@ export async function getProductById(productId, client = null, branchId = null) 
 export async function createProduct(data, branchId = null) {
   const health = computeHealthIndicator(data.stockQuantity);
   const brand = await ensureBrand(data.brand);
+  const tradeRules = resolveTradeRules({
+    weightClass: data.weightClass,
+    isTradeable: parseOptionalBoolean(data.isTradeable),
+    status: data.status,
+  });
   const client = await pool.connect();
 
   try {
@@ -180,10 +204,10 @@ export async function createProduct(data, branchId = null) {
     const productId = await generateProductId();
 
     const result = await client.query(
-      `INSERT INTO lpg_products (product_id, brand, weight_class)
-       VALUES ($1, $2, $3)
+      `INSERT INTO lpg_products (product_id, brand, weight_class, is_tradeable)
+       VALUES ($1, $2, $3, $4)
        RETURNING *`,
-      [productId, brand, data.weightClass],
+      [productId, brand, data.weightClass, tradeRules.isTradeable],
     );
 
     await client.query(
@@ -201,13 +225,13 @@ export async function createProduct(data, branchId = null) {
          is_archived=false,
          archived_at=NULL,
          updated_at=NOW()`,
-      [resolvedBranchId, productId, data.stockQuantity, health, data.status,
+      [resolvedBranchId, productId, data.stockQuantity, health, tradeRules.status,
        data.regularRetail, data.wholesalePrice, data.initialPrice ?? 0],
     );
 
     await client.query("COMMIT");
     return normalizeProduct({
-      ...result.rows[0], branch_id: resolvedBranchId, status: data.status,
+      ...result.rows[0], branch_id: resolvedBranchId, status: tradeRules.status,
       stock_quantity: data.stockQuantity, health_indicator: health,
       regular_retail: data.regularRetail, wholesale_price: data.wholesalePrice,
       initial_price: data.initialPrice ?? 0, is_archived: false, updated_at: new Date(),
@@ -228,10 +252,16 @@ export async function updateProduct(productId, data, branchId = null) {
   const stockQuantity = data.stockQuantity ?? existing.stock_quantity;
   const health = computeHealthIndicator(stockQuantity);
   const brand = data.brand ? await ensureBrand(data.brand) : null;
+  const requestedTradeable = parseOptionalBoolean(data.isTradeable);
+  const tradeRules = resolveTradeRules({
+    weightClass: data.weightClass ?? existing.weight_class,
+    isTradeable: requestedTradeable ?? (existing.is_tradeable !== false),
+    status: data.status ?? existing.status,
+  });
 
   await query(`UPDATE lpg_products
-     SET brand=COALESCE($2,brand), weight_class=COALESCE($3,weight_class)
-     WHERE product_id=$1`, [productId, brand, data.weightClass]);
+     SET brand=COALESCE($2,brand), weight_class=COALESCE($3,weight_class), is_tradeable=$4
+     WHERE product_id=$1`, [productId, brand, data.weightClass, tradeRules.isTradeable]);
 
   await query(`INSERT INTO branch_inventory
        (branch_id, product_id, status, stock_quantity, health_indicator,
@@ -243,7 +273,7 @@ export async function updateProduct(productId, data, branchId = null) {
          regular_retail=COALESCE($6,branch_inventory.regular_retail),
          wholesale_price=COALESCE($7,branch_inventory.wholesale_price),
          initial_price=COALESCE($8,branch_inventory.initial_price),
-         updated_at=NOW()`,    [resolvedBranchId, productId, data.status, stockQuantity, health,
+         updated_at=NOW()`,    [resolvedBranchId, productId, tradeRules.status, stockQuantity, health,
      data.regularRetail, data.wholesalePrice, data.initialPrice]);
 
   return getProductById(productId, null, resolvedBranchId);
@@ -400,9 +430,12 @@ export async function executeTankSwap(
   if (filled.status !== "Filled Tank") {
     throw new AppError("Sale product must be a filled tank", 400);
   }
+  if (filled.is_tradeable === false) {
+    throw new AppError("This canister is not tradeable and has no tank swap", 400);
+  }
 
   const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client, branchId);
-  if (!empty) throw new AppError(`No empty cylinder inventory found for ${emptyBrand} ${filled.weight_class}kg`, 400);
+  if (!empty) throw new AppError(`No empty cylinder inventory found for ${emptyBrand} ${formatWeightLabel(filled.weight_class)}`, 400);
 
   await adjustStock(filledProductId, -quantity, client, branchId);
   await adjustStock(empty.product_id, quantity, client, branchId);
@@ -418,7 +451,7 @@ export async function reverseTankSwap(
   if (!filled) throw new AppError("Product not found", 404);
 
   const empty = await findEmptyProduct(emptyBrand, filled.weight_class, client, branchId);
-  if (!empty) throw new AppError(`Cannot reverse swap: no empty cylinder record for ${emptyBrand} ${filled.weight_class}kg`, 400);
+  if (!empty) throw new AppError(`Cannot reverse swap: no empty cylinder record for ${emptyBrand} ${formatWeightLabel(filled.weight_class)}`, 400);
 
   await adjustStock(filledProductId, quantity, client, branchId);
   await adjustStock(empty.product_id, -quantity, client, branchId);

@@ -7,10 +7,11 @@ import Modal from "./Modal";
 import SaleForm from "./SaleForm";
 import { ModalBodySkeleton } from "./ui/skeletons";
 import { ButtonLabel } from "./ui/ButtonSpinner";
+import { formatWeightLabel } from "../utils/weightClass";
 
 function productLabel(product) {
   const statusShort = product.status === "Filled Tank" ? "Filled" : "Empty";
-  return `${product.weight_class}kg [${statusShort}] - Stock: ${product.stock_quantity}`;
+  return `${formatWeightLabel(product.weight_class)} [${statusShort}] - Stock: ${product.stock_quantity}`;
 }
 
 export default function RecordSaleModal({ open, onClose, onSuccess }) {
@@ -28,7 +29,12 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
       setLoading(true);
       const [productsRes, customersRes, customerTypesRes] = await Promise.all([
         api.getProducts({ allInstances: "true" }),
-        api.getCustomers(),
+        // Admins see every branch's customers unless a branch is requested.
+        api.getCustomers(
+          isAdministrator && selectedBranchId && selectedBranchId !== "all"
+            ? { branchId: selectedBranchId }
+            : {},
+        ),
         api.getCustomerTypes(),
       ]);
       setProducts(productsRes.data);
@@ -39,11 +45,18 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+    // selectedBranchId scopes the API requests (X-Branch-Id), so reload the
+    // products and customers whenever the branch is switched.
+  }, [showToast, selectedBranchId, isAdministrator]);
 
   useEffect(() => {
     if (open) loadData();
   }, [open, loadData]);
+
+  // A pending review belongs to the previous branch; drop it on a switch.
+  useEffect(() => {
+    setConfirmSale(null);
+  }, [selectedBranchId]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -141,6 +154,9 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
           <ModalBodySkeleton fields={8} label="Loading sale form" />
         ) : (
           <SaleForm
+            // Remount on a branch switch so the form's branch, customer and
+            // stock selections start fresh for the newly selected branch.
+            key={selectedBranchId || "all-branches"}
             customers={customers}
             customerTypes={customerTypes}
             products={products}

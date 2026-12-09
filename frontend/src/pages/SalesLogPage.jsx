@@ -23,6 +23,7 @@ import CustomerPurchaseInsights from "../components/CustomerPurchaseInsights";
 import LocationSelect from "../components/LocationSelect";
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from "../components/formStyles";
 import DetailGrid, { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
+import { formatWeightLabel } from "../utils/weightClass";
 
 function formatLastLpgPurchase(dateValue) {
   if (!dateValue) return "-";
@@ -427,7 +428,7 @@ export default function SalesLogPage() {
       details: [
         { label: "Customer", value: sale.customer_name },
         { label: "Customer Type", value: sale.customer_type_name || "-" },
-        { label: "Product", value: `${sale.brand} - ${sale.weight_class}kg - ${sale.product_status}` },
+        { label: "Product", value: `${sale.brand} - ${formatWeightLabel(sale.weight_class)} - ${sale.product_status}` },
         { label: "Type", value: entrySummary.typeLabel },
         { label: "Branch", value: sale.branch_name || "-" },
         { label: "Quantity", value: isPayment ? "—" : sale.sale_quantity },
@@ -915,7 +916,7 @@ export default function SalesLogPage() {
                             <span className="font-black text-red-600">{entrySummary.balancePaidLabel}</span>
                           </div>
                           <p className="mt-2 text-[11px] text-slate-500">
-                            {sale.brand} - {sale.weight_class}kg - {sale.product_status}
+                            {sale.brand} - {formatWeightLabel(sale.weight_class)} - {sale.product_status}
                           </p>
                         </button>
                       );
@@ -975,7 +976,7 @@ export default function SalesLogPage() {
                                 {formatDateLocale(sale.log_date || sale.date_created || sale.date_paid)}
                               </td>
                               <td className="p-3">
-                                  {sale.weight_class}kg - {sale.brand}
+                                  {formatWeightLabel(sale.weight_class)} - {sale.brand}
                               </td>
                               <td className="p-3 font-bold text-slate-800 ">
                                 {sale.customer_name}
@@ -2001,7 +2002,7 @@ export default function SalesLogPage() {
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Product</p>
-                <p className="text-sm text-slate-700">{selectedSale.brand} - {selectedSale.weight_class}kg - {selectedSale.product_status}</p>
+                <p className="text-sm text-slate-700">{selectedSale.brand} - {formatWeightLabel(selectedSale.weight_class)} - {selectedSale.product_status}</p>
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase text-slate-500">Type</p>
