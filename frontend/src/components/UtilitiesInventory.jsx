@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatCurrency } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import LoadingSpinner from "./LoadingSpinner";
+import { PageSkeleton } from "./ui/skeletons";
 import Modal from "./Modal";
 import InventoryDetailModal from "./InventoryDetailModal";
 import UtilityInventoryOverview from "./UtilityInventoryOverview";
@@ -265,7 +265,7 @@ export default function UtilitiesInventory() {
     }
   };
 
-  if (loading && !utilities.length) return <LoadingSpinner />;
+  if (loading && !utilities.length) return <PageSkeleton label="Loading utilities" />;
 
   return (
     <div className="space-y-6">

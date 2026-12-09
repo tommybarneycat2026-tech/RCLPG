@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import useIsMobile from '../hooks/useIsMobile';
 import TablePagination from '../components/TablePagination';
+import { ListSkeleton, TableRowsSkeleton } from '../components/ui/skeletons';
 
 const BRANCHES_PAGE_SIZE = 10;
 import { formatDateLocale } from '../utils/dates';
@@ -44,6 +46,7 @@ function CountsCell({ branch }) {
 
 export default function BranchesPage({ embedded = false, refreshKey = 0, onChanged }) {
   const { showToast } = useToast();
+  const { refreshBranches } = useAuth();
   const isMobile = useIsMobile();
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -90,6 +93,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
       setForm({ name: '', location: '', status: 'active' });
       setAddModalOpen(false);
       await load();
+      refreshBranches();
       showToast('Branch Added', 'Branch created successfully.');
     } catch (e) {
       showToast('Create Failed', e.message, 'error');
@@ -111,6 +115,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
       });
       setEditTarget(null);
       await load();
+      refreshBranches();
       onChanged?.();
       showToast('Branch Updated', 'Branch details saved successfully.');
     } catch (e) {
@@ -127,6 +132,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
       await api.updateBranch(statusTarget.branch_id, { status: nextStatus });
       setStatusTarget(null);
       await load();
+      refreshBranches();
       showToast(
         nextStatus === 'active' ? 'Branch Activated' : 'Branch Deactivated',
         `${statusTarget.name} is now ${nextStatus}.`
@@ -179,7 +185,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
       {isMobile ? (
         <div className={`divide-y divide-slate-200 ${embedded ? '' : 'overflow-hidden rounded-2xl border border-slate-200 bg-white'}`}>
           {loading ? (
-            <p className="p-4 text-center text-sm text-slate-400">Loading branches…</p>
+            <ListSkeleton rows={3} bordered={false} />
           ) : branches.length === 0 ? (
             <p className="p-4 text-center text-sm text-slate-400">No branches found.</p>
           ) : (
@@ -216,7 +222,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan="5" className="px-4 py-8 text-center text-slate-400">Loading branches…</td></tr>
+                <TableRowsSkeleton rows={3} cols={5} />
               ) : branches.length === 0 ? (
                 <tr><td colSpan="5" className="px-4 py-8 text-center text-slate-400">No branches found.</td></tr>
               ) : (

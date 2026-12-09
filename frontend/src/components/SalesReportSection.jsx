@@ -29,6 +29,8 @@ import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { formatProductMixLabel } from "../utils/productMix.js";
 import DownloadSalesReportModal from "./DownloadSalesReportModal";
+import useIsMobile from "../hooks/useIsMobile";
+import { CardGridSkeleton } from "./ui/skeletons";
 
 const BRAND_PALETTE = [
   "bg-red-500",
@@ -231,6 +233,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
   const requestIdRef = useRef(0);
+  // Mobile shows only the filters and metric cards; charts are desktop-only.
+  const isMobile = useIsMobile();
   const showLpg = saleType !== "utility";
   const showUtility = saleType !== "lpg";
 
@@ -264,7 +268,7 @@ export default function SalesReportSection({ refreshKey = 0 }) {
       // Only request the data the selected Sale Type needs.
       const [reportRes, metricsRes, utilityRes] = await Promise.all([
         showLpg ? api.getSalesReport(params) : null,
-        showLpg ? api.getDailyMetrics(params) : null,
+        showLpg && !isMobile ? api.getDailyMetrics(params) : null,
         showUtility ? api.getUtilitySalesReport(params) : null,
       ]);
 
@@ -283,7 +287,7 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         setLoading(false);
       }
     }
-  }, [quickFilter, singleDate, dateRange, branchFilter, showLpg, showUtility, showToast]);
+  }, [quickFilter, singleDate, dateRange, branchFilter, showLpg, showUtility, isMobile, showToast]);
 
   useEffect(() => {
     loadReport();
@@ -306,7 +310,7 @@ export default function SalesReportSection({ refreshKey = 0 }) {
 
   return (
     <section
-      className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-6"
+      className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-6"
       aria-label="Sales Report"
     >
       <div className="border-b border-slate-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -379,9 +383,12 @@ export default function SalesReportSection({ refreshKey = 0 }) {
       </div>
 
       {loading && !hasLoaded ? (
-        <Text c="dimmed" ta="center" py="xl">
-          Loading sales report...
-        </Text>
+        <CardGridSkeleton
+          count={isMobile ? 4 : 8}
+          lines={1}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+          label="Loading sales report"
+        />
       ) : (
         <>
           {saleType === "utility" ? (
@@ -467,6 +474,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
           </SimpleGrid>
           )}
 
+          {!isMobile && (
+          <>
           <div>
             <Title order={4} mb="md">
               Sales Trends
@@ -786,6 +795,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
               )}
             </Card>
           </div>
+          </>
+          )}
           </>
           )}
         </>

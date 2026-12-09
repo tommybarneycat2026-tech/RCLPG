@@ -1,11 +1,11 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import LoadingSpinner from './LoadingSpinner';
+import { PageSkeleton } from './ui/skeletons';
 
 export default function AdminRoute() {
   const { isAuthenticated, loading, isAdministrator } = useAuth();
 
-  if (loading) return <LoadingSpinner label="Checking access" />;
+  if (loading) return <PageSkeleton variant="profile" label="Checking access" />;
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;

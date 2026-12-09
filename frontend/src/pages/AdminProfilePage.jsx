@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import LoadingSpinner from '../components/LoadingSpinner';
+import { ListSkeleton, PageSkeleton, TableRowsSkeleton } from '../components/ui/skeletons';
 import PasswordField, { MaskedPasswordField, ProfileField } from '../components/PasswordField';
 import ViewUserModal from '../components/ViewUserModal';
 import AddMemberModal from '../components/AddMemberModal';
@@ -182,7 +182,7 @@ export default function AdminProfilePage() {
   );
 
   if (loading && !profile) {
-    return <LoadingSpinner label="Loading admin profile" />;
+    return <PageSkeleton variant="profile" label="Loading admin profile" />;
   }
 
   return (
@@ -349,7 +349,7 @@ export default function AdminProfilePage() {
         {isMobile ? (
           <div className="divide-y divide-slate-200">
             {usersLoading ? (
-              <p className="p-4 text-center text-sm text-slate-400">Loading staff list…</p>
+              <ListSkeleton rows={4} bordered={false} />
             ) : usersError ? (
               <p className="p-4 text-center text-sm text-red-500">{usersError}</p>
             ) : users.length === 0 ? (
@@ -389,11 +389,7 @@ export default function AdminProfilePage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {usersLoading ? (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
-                      Loading staff list…
-                    </td>
-                  </tr>
+                  <TableRowsSkeleton rows={4} cols={4} />
                 ) : usersError ? (
                   <tr>
                     <td colSpan={4} className="px-4 py-8 text-center text-red-500">
@@ -459,14 +455,14 @@ export default function AdminProfilePage() {
       )}
       {showLogoutConfirm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 motion-safe:animate-modal-backdrop-in"
           onClick={() => setShowLogoutConfirm(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="logout-confirm-title"
-            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl motion-safe:animate-modal-panel-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-col items-center text-center">

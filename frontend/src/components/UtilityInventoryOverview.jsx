@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import Collapsible, { COLLAPSE_ICON_CLASS } from "./Collapsible";
+import { CardGridSkeleton } from "./ui/skeletons";
 
 // Shared "Utilities Inventory Overview" widget.
 // Used on both the Inventory Catalog (Utilities section) and the Dashboard so
@@ -45,12 +47,12 @@ export default function UtilityInventoryOverview({ utilities = [], branchFilter 
           aria-label={overviewExpanded ? "Collapse utilities overview" : "Expand utilities overview"}
         >
           <span>{overviewExpanded ? "Collapse" : "Expand"}</span>
-          <span className={`transition-transform duration-300 ${overviewExpanded ? "rotate-180" : ""}`}>↓</span>
+          <span className={`${COLLAPSE_ICON_CLASS} ${overviewExpanded ? "rotate-180" : ""}`}>↓</span>
         </button>
       </div>
-      <div className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${overviewExpanded ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"}`}>
+      <Collapsible open={overviewExpanded}>
         {loading && !utilities.length ? (
-          <p className="text-xs text-slate-400 italic py-2">Loading utilities overview...</p>
+          <CardGridSkeleton count={3} lines={3} className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1" label="Loading utilities overview" />
         ) : overview.length ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
             {overview.map((item) => (
@@ -79,7 +81,7 @@ export default function UtilityInventoryOverview({ utilities = [], branchFilter 
         ) : (
           <p className="text-xs text-slate-400 italic py-2">No utilities recorded yet.</p>
         )}
-      </div>
+      </Collapsible>
     </section>
   );
 }

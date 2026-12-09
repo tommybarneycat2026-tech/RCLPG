@@ -3,7 +3,7 @@ import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { subscribeRealtime } from "../utils/realtime";
-import LoadingSpinner from "../components/LoadingSpinner";
+import { PageSkeleton } from "../components/ui/skeletons";
 import Modal from "../components/Modal";
 import InventoryDetailModal from "../components/InventoryDetailModal";
 import BrandAutocomplete from "../components/BrandAutocomplete";
@@ -413,7 +413,7 @@ export default function InventoryPage() {
     );
   }
 
-  if (loading && !products.length) return <LoadingSpinner />;
+  if (loading && !products.length) return <PageSkeleton label="Loading inventory" />;
 
   return (
     <div className="space-y-6">

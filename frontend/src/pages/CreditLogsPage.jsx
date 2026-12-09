@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, formatCurrency } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
-import LoadingSpinner from '../components/LoadingSpinner';
+import { ModalBodySkeleton, PageSkeleton } from '../components/ui/skeletons';
 import Modal from '../components/Modal';
 import ResponsiveDetailModal from '../components/ResponsiveDetailModal';
 import DownloadCreditLogModal from '../components/DownloadCreditLogModal';
@@ -108,7 +108,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
         }
       >
         {loading || !summary ? (
-          <p className="text-sm text-slate-500 text-center py-6">Loading...</p>
+          <ModalBodySkeleton fields={8} columns={1} label="Loading credit details" />
         ) : (
           <div className="space-y-4">
             <dl className="text-sm space-y-2 bg-slate-50 p-4 rounded-xl">
@@ -352,7 +352,7 @@ export default function CreditLogsPage() {
     });
   };
 
-  if (loading && !credits.length) return <LoadingSpinner />;
+  if (loading && !credits.length) return <PageSkeleton label="Loading credit logs" />;
 
   return (
     <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">

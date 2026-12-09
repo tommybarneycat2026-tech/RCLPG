@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { subscribeRealtime } from "../utils/realtime";
 import Modal from "./Modal";
 import SaleForm from "./SaleForm";
+import { ModalBodySkeleton } from "./ui/skeletons";
 
 function productLabel(product) {
   const statusShort = product.status === "Filled Tank" ? "Filled" : "Empty";
@@ -136,7 +137,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     <>
       <Modal title="Record New Sale" onClose={onClose} size="xl">
         {loading ? (
-          <p className="text-sm text-slate-500 text-center py-8">Loading...</p>
+          <ModalBodySkeleton fields={8} label="Loading sale form" />
         ) : (
           <SaleForm
             customers={customers}

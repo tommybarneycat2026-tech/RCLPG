@@ -4,6 +4,8 @@ import { useToast } from "../context/ToastContext";
 import { formatDateLocale } from "../utils/dates";
 import { subscribeRealtime } from "../utils/realtime";
 import useIsMobile from "../hooks/useIsMobile";
+import Collapsible, { COLLAPSE_ICON_CLASS } from "./Collapsible";
+import { CardGridSkeleton, ListSkeleton, TableRowsSkeleton } from "./ui/skeletons";
 
 export default function CustomerPurchaseInsights({
   showBranchColumn = false,
@@ -146,27 +148,12 @@ export default function CustomerPurchaseInsights({
     <div className="space-y-6 mb-5">
       <section className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-sm">
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch" aria-label="Loading purchase insights">
-            <div className="h-full rounded-xl border border-slate-200 p-4 animate-pulse">
-              <div className="h-3 w-32 rounded bg-slate-200" />
-              <div className="mt-4 h-10 w-20 rounded bg-slate-100" />
-            </div>
-            <div className="flex h-full flex-col rounded-xl border border-slate-200 p-4">
-              <p className="text-[11px] font-bold tracking-wider text-slate-500">Nearing 30 Days</p>
-              <p className="mt-3 text-3xl font-black text-amber-600">-</p>
-              <div className="mt-3 border-t border-slate-100 pt-3 space-y-2">
-                {["29-30 Days", "25-28 Days"].map((label) => <div key={label} className="flex justify-between gap-3"><span className="text-xs text-slate-600">{label}</span><span className="text-sm font-bold text-slate-800">-</span></div>)}
-                <div className="mt-3 border-t border-slate-100 pt-3"><p className="mb-2 text-[10px] text-slate-400">Early heads-up (not counted above)</p><div className="flex justify-between gap-3"><span className="text-xs text-slate-500">20-24 Days</span><span className="text-sm font-semibold text-slate-500">-</span></div></div>
-              </div>
-            </div>
-            <div className="flex h-full flex-col rounded-xl border border-slate-200 p-4">
-              <p className="text-[11px] font-bold tracking-wider text-slate-500">Over 30 Days</p>
-              <p className="mt-3 text-3xl font-black text-red-600">-</p>
-              <div className="mt-3 border-t border-slate-100 pt-3 space-y-2">
-                {["31-60 Days", "61-90 Days", "90+ Days"].map((label) => <div key={label} className="flex justify-between gap-3"><span className="text-xs text-slate-600">{label}</span><span className="text-sm font-bold text-slate-800">-</span></div>)}
-              </div>
-            </div>
-          </div>
+          <CardGridSkeleton
+            count={3}
+            lines={3}
+            className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch"
+            label="Loading purchase insights"
+          />
         ) : error ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
             <div className="flex h-full flex-col rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-600">
@@ -267,8 +254,9 @@ export default function CustomerPurchaseInsights({
         )}
       </section>
 
-      <section className="bg-white rounded-xl border border-slate-200 shadow-sm p-4 sm:p-5">
-        <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between ${showAlerts ? "border-b border-slate-100 pb-2" : ""}`}>
+      <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="p-4 sm:p-5">
+        <div className={`flex flex-col gap-3 border-b pb-2 transition-colors duration-300 ease-in-out sm:flex-row sm:items-start sm:justify-between ${showAlerts ? "border-slate-100" : "border-transparent"}`}>
           <div>
             <h2 className="text-base font-bold text-slate-900">Customers Nearing 30 Days Without a Purchase</h2>
             <p className="mt-1 text-xs text-slate-400">
@@ -284,13 +272,13 @@ export default function CustomerPurchaseInsights({
             aria-label={showAlerts ? "Collapse customers nearing 30 days" : "Expand customers nearing 30 days"}
           >
             <span>{showAlerts ? "Collapse" : "Expand"}</span>
-            <span className={`transition-transform duration-300 ${showAlerts ? "rotate-180" : ""}`}>↓</span>
+            <span className={`${COLLAPSE_ICON_CLASS} ${showAlerts ? "rotate-180" : ""}`}>↓</span>
           </button>
         </div>
+        </div>
 
-        <div id="customer-purchase-alert-content" className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${showAlerts ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"} ${showAlerts ? "-mx-4 sm:-mx-5 -mb-4 sm:-mb-5 rounded-b-xl" : ""}`}>
-          {showAlerts && (
-            <div className={`mt-4 space-y-3 px-4 sm:px-5 ${loading || error ? "pb-4 sm:pb-5" : ""}`}>
+        <Collapsible open={showAlerts} id="customer-purchase-alert-content">
+            <div className={`space-y-3 px-4 sm:px-5 ${loading || error ? "pb-4 sm:pb-5" : ""}`}>
               {!isMobile && (
                 <div className="flex gap-3 sm:flex-row sm:items-end sm:justify-end">
                   <label className="w-full text-[11px] font-bold uppercase tracking-wider text-slate-500 sm:w-72">
@@ -436,9 +424,22 @@ export default function CustomerPurchaseInsights({
                 </div>
               )}
             </div>
+
+          {loading && (
+            <div className="mt-4 border-t border-slate-200" role="status" aria-label="Loading customers nearing 30 days">
+              {isMobile ? (
+                <ListSkeleton rows={4} bordered={false} />
+              ) : (
+                <table className="w-full">
+                  <tbody className="divide-y divide-slate-100">
+                    <TableRowsSkeleton rows={5} cols={columnCount - 1} />
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
 
-          {showAlerts && !loading && !error && (
+          {!loading && !error && (
             isMobile ? (
               <div className="mt-4 divide-y divide-slate-200 border-t border-slate-200">
                 {insights.alerts.map((customer) => (
@@ -500,7 +501,7 @@ export default function CustomerPurchaseInsights({
             )
           )}
 
-          {!loading && showAlerts && !error && pagination.totalPages > 1 && (
+          {!loading && !error && pagination.totalPages > 1 && (
             <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-5">
               <button
                 type="button"
@@ -521,7 +522,7 @@ export default function CustomerPurchaseInsights({
               </button>
             </div>
           )}
-        </div>
+        </Collapsible>
       </section>
     </div>
   );

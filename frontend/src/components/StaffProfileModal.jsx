@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
+import { ModalBodySkeleton } from './ui/skeletons';
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass } from './formStyles';
 import { formatRoleLabel } from '../utils/roles';
 import { formatDateLocale } from '../utils/dates';
@@ -138,7 +139,7 @@ export default function StaffProfileModal({ onClose, onLogout }) {
   return (
     <Modal key="my-profile" open={true} title="My Profile" onClose={onClose} size="lg" compact>
       {loading ? (
-        <p className="text-sm text-slate-500">Loading profile…</p>
+        <ModalBodySkeleton withHeader fields={6} label="Loading profile" />
       ) : (
         <>
           <div className="mb-4 flex items-center gap-3 border-b border-slate-100 pb-4">

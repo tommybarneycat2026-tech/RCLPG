@@ -4,13 +4,15 @@ import { api, formatCurrency } from "../api/client";
 import { formatDateLocale, formatDateTimeLocale, todayInManila } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
-import LoadingSpinner from "../components/LoadingSpinner";
+import { PageSkeleton } from "../components/ui/skeletons";
+import LoaderSkeleton from "../components/ui/loaders-skeleton";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordUtilitySaleModal from "../components/RecordUtilitySaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
 import SalesReportSection from "../components/SalesReportSection";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilityInventoryOverview from "../components/UtilityInventoryOverview";
+import Collapsible, { COLLAPSE_ICON_CLASS } from "../components/Collapsible";
 import Modal from "../components/Modal";
 import { subscribeRealtime } from "../utils/realtime";
 import { getSalesEntrySummary } from "../utils/salesTable";
@@ -28,7 +30,7 @@ function utilityHealth(stockQuantity) {
 
 // Collapsible amber reminder shared by the LPG and Utilities low stock lists.
 // items: [{ key, title, subtitle, healthIndicator, stockQuantity }]
-function LowStockReminder({ title, items, emptyMessage }) {
+function LowStockReminder({ title, items, emptyMessage, loading = false }) {
   const [isExpanded, setIsExpanded] = useState(true);
   const outOfStockCount = items.filter((item) => item.healthIndicator === "Out of Stock").length;
   const lowStockCount = items.filter((item) => item.healthIndicator === "Low Stock").length;
@@ -66,17 +68,27 @@ function LowStockReminder({ title, items, emptyMessage }) {
           >
             <span>{isExpanded ? "Collapse" : "Expand"}</span>
             <span
-              className={`transition-transform duration-300 ${isExpanded ? "rotate-180" : ""}`}
+              className={`${COLLAPSE_ICON_CLASS} ${isExpanded ? "rotate-180" : ""}`}
             >
               ↓
             </span>
           </button>
         </div>
       </div>
-      <div
-        className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${isExpanded ? "max-h-[2400px] opacity-100" : "max-h-0 opacity-0"}`}
-      >
-        {items.length === 0 && emptyMessage ? (
+      <Collapsible open={isExpanded}>
+        {loading && items.length === 0 ? (
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2" role="status" aria-label={`Loading ${title.toLowerCase()}`}>
+            {Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white p-2.5 shadow-sm">
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <LoaderSkeleton width="70%" height={12} baseColor="#fde68a" />
+                  <LoaderSkeleton width="45%" height={10} baseColor="#fef3c7" />
+                </div>
+                <LoaderSkeleton width={56} height={22} borderRadius={4} baseColor="#fde68a" />
+              </div>
+            ))}
+          </div>
+        ) : items.length === 0 && emptyMessage ? (
           <p className="mt-3 text-xs font-semibold text-amber-800/70">{emptyMessage}</p>
         ) : (
           <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 text-xs font-semibold text-amber-900">
@@ -103,7 +115,7 @@ function LowStockReminder({ title, items, emptyMessage }) {
             ))}
           </div>
         )}
-      </div>
+      </Collapsible>
     </div>
   );
 }
@@ -385,7 +397,7 @@ export default function DashboardPage() {
     }
   };
 
-  if (loading && !metrics) return <LoadingSpinner />;
+  if (loading && !metrics) return <PageSkeleton variant="dashboard" label="Loading dashboard" />;
 
   const lowStockItems = (metrics?.lowStockProducts || []).map((item) => ({
     key: item.product_id,
@@ -447,7 +459,7 @@ export default function DashboardPage() {
       <LowStockReminder
         title="Utility Stock Reminder"
         items={utilityLowStockItems}
-        emptyMessage={utilitiesLoading ? "Loading utilities..." : null}
+        loading={utilitiesLoading}
       />
 
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end sm:gap-3">
@@ -489,7 +501,7 @@ export default function DashboardPage() {
         </button>
       </div>
 
-      {isAdministrator && !isMobile && <SalesReportSection refreshKey={reportRefreshKey} />}
+      {isAdministrator && <SalesReportSection refreshKey={reportRefreshKey} />}
 
       <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 space-y-3">

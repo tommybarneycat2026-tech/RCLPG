@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, formatCurrency } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import LoadingSpinner from "./LoadingSpinner";
+import { PageSkeleton } from "./ui/skeletons";
 import Modal from "./Modal";
 import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import RecordUtilitySaleModal from "./RecordUtilitySaleModal";
@@ -82,7 +82,7 @@ export default function UtilitySalesView() {
     }
   };
 
-  if (loading && !sales.length) return <LoadingSpinner />;
+  if (loading && !sales.length) return <PageSkeleton label="Loading utility sales" />;
 
   return (
     <section className="space-y-4 rounded-xl  bg-white shadow-sm">

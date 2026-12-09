@@ -40,7 +40,7 @@ export default function ModalOverlay({ open = true, children, onClose, closeDisa
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex h-dvh items-center justify-center overflow-hidden bg-slate-900/50 p-4"
+      className="fixed inset-0 z-[100] flex h-dvh items-center justify-center overflow-hidden bg-slate-900/50 p-4 motion-safe:animate-modal-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby={labelledBy}
@@ -49,7 +49,7 @@ export default function ModalOverlay({ open = true, children, onClose, closeDisa
       }}
     >
       <div
-        className={`relative w-full ${sizeClass} max-h-[90dvh] overflow-y-auto rounded-xl bg-white shadow-xl font-sans font-normal text-slate-700 ${className}`}
+        className={`relative w-full ${sizeClass} max-h-[90dvh] overflow-y-auto rounded-xl bg-white shadow-xl motion-safe:animate-modal-panel-in font-sans font-normal text-slate-700 ${className}`}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {children}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { subscribeRealtime } from '../utils/realtime';
+import Collapsible, { COLLAPSE_ICON_CLASS } from './Collapsible';
+import { CardGridSkeleton } from './ui/skeletons';
 
 const FALLBACK_BRANDS = ['Regasco', 'Seagas', 'Pryce'];
 
@@ -60,12 +62,12 @@ export default function BrandInventoryOverview({ refreshKey = 0 }) {
           aria-label={isExpanded ? 'Collapse inventory brand overview' : 'Expand inventory brand overview'}
         >
           <span>{isExpanded ? 'Collapse' : 'Expand'}</span>
-          <span className={`transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`}>↓</span>
+          <span className={`${COLLAPSE_ICON_CLASS} ${isExpanded ? 'rotate-180' : ''}`}>↓</span>
         </button>
       </div>
-      <div className={`overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out ${isExpanded ? 'max-h-[2400px] opacity-100' : 'max-h-0 opacity-0'}`}>
+      <Collapsible open={isExpanded}>
         {loading && !overview.length ? (
-          <p className="text-xs text-slate-400 italic py-2">Loading brand overview...</p>
+          <CardGridSkeleton count={3} lines={3} className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1" label="Loading brand overview" />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
             {brands.map((brand) => {
@@ -105,7 +107,7 @@ export default function BrandInventoryOverview({ refreshKey = 0 }) {
             })}
           </div>
         )}
-      </div>
+      </Collapsible>
     </section>
   );
 }

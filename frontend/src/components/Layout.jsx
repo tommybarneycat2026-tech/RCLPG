@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import StaffProfileModal from "./StaffProfileModal";
 import BranchSwitcherFab from "./BranchSwitcherFab";
@@ -13,6 +13,14 @@ const navClass = ({ isActive }) =>
     isActive
       ? "text-red-600 bg-red-50"
       : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+  }`;
+
+// Mobile menu items share the active red style used by the mobile dropdowns.
+const mobileNavClass = ({ isActive }) =>
+  `flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm transition ${
+    isActive
+      ? "bg-red-50 font-bold text-red-600"
+      : "font-semibold text-slate-600 hover:bg-slate-100"
   }`;
 
 function ProfileIcon() {
@@ -149,30 +157,31 @@ export default function Layout({ children }) {
               </button>
             </div>
             <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-label="Mobile Navigation">
-              <Link
+              <NavLink
                 to="/dashboard"
-                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600"
+                end
+                className={mobileNavClass}
                 onClick={() => setMobileOpen(false)}
               >
                 Dashboard & Sales
-              </Link>
+              </NavLink>
               <MobileInventoryNavDropdown onNavigate={() => setMobileOpen(false)} />
               <MobileSalesLogNavDropdown onNavigate={() => setMobileOpen(false)} />
-              <Link
+              <NavLink
                 to="/credit-logs"
-                className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100"
+                className={mobileNavClass}
                 onClick={() => setMobileOpen(false)}
               >
                 Credit Logs
-              </Link>
+              </NavLink>
               {isAdministrator && (
-                <Link
+                <NavLink
                   to="/admin/profile"
-                  className="flex min-h-[40px] items-center rounded-xl px-3 py-3 text-sm font-bold text-slate-600 hover:bg-slate-100"
+                  className={mobileNavClass}
                   onClick={() => setMobileOpen(false)}
                 >
                   Admin Profile
-                </Link>
+                </NavLink>
               )}
               {!isAdministrator && (
                 <button
@@ -181,7 +190,7 @@ export default function Layout({ children }) {
                     setProfileOpen(true);
                     setMobileOpen(false);
                   }}
-                  className="flex w-full min-h-[40px] items-center rounded-xl px-3 py-3 text-left text-sm font-bold text-slate-600 hover:bg-slate-100"
+                  className={`${mobileNavClass({ isActive: profileOpen })} w-full text-left`}
                 >
                   Profile
                 </button>

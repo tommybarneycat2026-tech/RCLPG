@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, clearSession, getStoredAdmin, getToken, getExpiry, isSessionExpired, saveSession } from '../api/client';
 import { connectRealtime, disconnectRealtime, subscribeRealtime } from '../utils/realtime';
 import { isAdministratorRole } from '../utils/roles';
@@ -97,6 +97,20 @@ export function AuthProvider({ children }) {
     };
   }, [admin?.adminId]);
 
+  // Re-reads the branch list from the database so every branch card (and the
+  // branch switcher folder) matches the current number of branches.
+  const refreshBranches = useCallback(async () => {
+    if (!isAdministratorRole(admin?.role) || !getToken()) return [];
+    try {
+      const r = await api.getBranches();
+      const next = r.data || [];
+      setBranches(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, [admin?.role]);
+
   useEffect(() => {
     if (isAdministratorRole(admin?.role) && getToken()) {
       api.getBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]));
@@ -125,10 +139,11 @@ export function AuthProvider({ children }) {
       refreshAdmin,
       logout,
       branches,
+      refreshBranches,
       selectedBranchId,
       switchBranch,
     }),
-    [admin, loading, branches, selectedBranchId]
+    [admin, loading, branches, refreshBranches, selectedBranchId]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

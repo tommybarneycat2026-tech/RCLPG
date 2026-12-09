@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import Collapsible, { COLLAPSE_ICON_CLASS } from "./Collapsible";
 
 const items = [
   { view: "lpg", label: "LPG Tanks" },
@@ -9,7 +10,7 @@ const items = [
 function Chevron({ open }) {
   return (
     <svg
-      className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`}
+      className={`h-4 w-4 ${COLLAPSE_ICON_CLASS} ${open ? "rotate-180" : ""}`}
       fill="none"
       stroke="currentColor"
       viewBox="0 0 24 24"
@@ -127,7 +128,7 @@ export function MobileInventoryNavDropdown({ onNavigate }) {
         Inventory Catalog
         <Chevron open={open} />
       </button>
-      {open && (
+      <Collapsible open={open}>
         <div className="mt-1 space-y-1 pl-3" role="menu">
           {items.map((item) => (
             <Link
@@ -141,7 +142,7 @@ export function MobileInventoryNavDropdown({ onNavigate }) {
             </Link>
           ))}
         </div>
-      )}
+      </Collapsible>
     </div>
   );
 }

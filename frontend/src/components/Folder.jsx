@@ -686,15 +686,24 @@ const renderItem = item => {
   return <DocumentCard />;
 };
 
-const placeBook = (rank, count, phase, layout, g) => {
+// A carousel shows `visible` cards of the row at a time, starting at card `start`.
+const carouselOf = (carousel, count) =>
+  carousel && count > carousel.visible
+    ? { visible: carousel.visible, start: clamp(carousel.start, 0, count - carousel.visible) }
+    : null;
+
+const placeBook = (rank, count, phase, layout, g, carousel) => {
   const pileX = g.w / 2;
   const pileY = g.frontTop + g.frontH / 2;
   if (phase === 'open') {
     if (layout === 'row') {
       const gap = 10 * g.scale;
-      const fit = Math.min(0.8, (g.w * 1.86 - gap * (count - 1)) / (count * g.docW));
+      const strip = carouselOf(carousel, count);
+      const shown = strip ? strip.visible : count;
+      const fit = Math.min(0.8, (g.w * 1.86 - gap * (shown - 1)) / (shown * g.docW));
       const step = g.docW * fit + gap;
-      return { x: g.w / 2 + (rank - (count - 1) / 2) * step, y: pileY, z: 0, r: 0, ry: 0, s: fit };
+      const slot = strip ? rank - strip.start : rank;
+      return { x: g.w / 2 + (slot - (shown - 1) / 2) * step, y: pileY, z: 0, r: 0, ry: 0, s: fit };
     }
     if (layout === 'stack') {
       const fit = 0.74;
@@ -783,6 +792,8 @@ const Folder = ({
   speed = 1,
   frost = 0.25,
   closeOnOutsideClick = true,
+  maxItems = MAX_ITEMS,
+  carousel = null,
   theme = 'dark',
   className = '',
   style,
@@ -811,8 +822,8 @@ const Folder = ({
   const entries = useMemo(() => {
     const custom = Children.toArray(children).filter(isValidElement);
     const source = custom.length ? custom : items?.length ? items : DEFAULT_ITEMS;
-    return source.slice(0, MAX_ITEMS);
-  }, [children, items]);
+    return source.slice(0, Math.max(1, maxItems));
+  }, [children, items, maxItems]);
   const count = entries.length;
 
   const scale = Math.max(0.3, Number(size) || 1);
@@ -872,6 +883,7 @@ const Folder = ({
     frost: clamp(frost, 0, 1),
     count,
     entries,
+    carousel: book && layout === 'row' ? carousel : null,
     glass,
     light: theme === 'light',
     tint: rgb,
@@ -1072,7 +1084,7 @@ const Folder = ({
     };
 
     const place = (rank, inside, phase, s) => {
-      if (s.g.book) return placeBook(rank, inside, phase, s.layout, s.g);
+      if (s.g.book) return placeBook(rank, inside, phase, s.layout, s.g, s.carousel);
       const pointer = state.hovered ? ((state.pointerX + 1) / 2) * s.g.w : null;
       return placeFlap(rank, inside, phase, s.layout, s.g, pointer);
     };
@@ -1219,6 +1231,7 @@ const Folder = ({
         let lift = 0;
         let fade = 1;
         let magnet = false;
+        item.hidden = false;
         if (state.focus === index) {
           target = { x: geometry.w / 2, y: focusY, z: 0, r: 0, ry: 0, s: focusScale };
           lift = 2.4;
@@ -1253,6 +1266,12 @@ const Folder = ({
           const active = elapsed >= delay ? phase : state.previous;
           target = place(item.rank, inside, active, s);
           if (elapsed < delay) busy = true;
+          const strip = active === 'open' ? carouselOf(s.carousel, inside) : null;
+          if (strip && (item.rank < strip.start || item.rank >= strip.start + strip.visible)) {
+            // Outside the carousel window: slide past the edge while fading away.
+            fade = 0;
+            item.hidden = true;
+          }
           if (staged && introTime < dropAt(item.rank)) {
             target = introPose(item, target);
             fade = 0;
@@ -1440,6 +1459,8 @@ const Folder = ({
         node.style.zIndex = String(layer);
         node.style.setProperty('--folder-lift', clamp(item.hover.value, 0, 2.4).toFixed(3));
         node.style.opacity = item.alpha.value < 0.995 ? Math.max(0, item.alpha.value).toFixed(3) : '';
+        node.style.pointerEvents = item.hidden ? 'none' : '';
+        node.style.visibility = item.hidden && item.alpha.value < 0.01 ? 'hidden' : '';
       });
 
       const canvas = glassRef.current;

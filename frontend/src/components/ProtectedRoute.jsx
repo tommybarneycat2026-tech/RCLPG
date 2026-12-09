@@ -1,12 +1,12 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
-import LoadingSpinner from '../components/LoadingSpinner';
+import { AppShellSkeleton } from './ui/skeletons';
 
 export default function ProtectedRoute() {
   const { isAuthenticated, loading } = useAuth();
 
-  if (loading) return <LoadingSpinner label="Checking session" />;
+  if (loading) return <AppShellSkeleton label="Checking session" />;
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;

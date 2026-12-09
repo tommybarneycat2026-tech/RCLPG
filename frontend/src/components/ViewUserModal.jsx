@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
+import { ModalBodySkeleton } from './ui/skeletons';
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from './formStyles';
 import { formatRoleLabel, isAdministratorRole } from '../utils/roles';
 import { formatDateLocale } from '../utils/dates';
@@ -230,7 +231,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
   return (
     <Modal key="user-details" open={true} title="User Details" onClose={onClose} size="lg" compact>
       {loading ? (
-        <p className="text-sm text-slate-500">Loading user…</p>
+        <ModalBodySkeleton fields={8} label="Loading user" />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">

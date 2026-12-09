@@ -4,7 +4,7 @@ import { api, formatCurrency } from "../api/client";
 import { formatDateISO, formatDateLocale, manilaDaysAgo, parseBusinessDate, todayInManila } from "../utils/dates";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
-import LoadingSpinner from "../components/LoadingSpinner";
+import { PageSkeleton } from "../components/ui/skeletons";
 import SaleForm from "../components/SaleForm";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
@@ -798,7 +798,7 @@ export default function SalesLogPage() {
     }
   };
 
-  if (loading && !sales.length) return <LoadingSpinner />;
+  if (loading && !sales.length) return <PageSkeleton label="Loading sales log" />;
 
   return (
     <div className="space-y-6">
