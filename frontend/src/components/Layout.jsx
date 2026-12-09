@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import StaffProfileModal from "./StaffProfileModal";
+import BranchSwitcherFab from "./BranchSwitcherFab";
 import Logo from "../../RCLPG_Logo.jpg";
 import { DesktopSalesLogNavDropdown, MobileSalesLogNavDropdown } from "./SalesLogNavDropdown";
 import { DesktopInventoryNavDropdown, MobileInventoryNavDropdown } from "./InventoryNavDropdown";
@@ -24,7 +25,10 @@ function ProfileIcon() {
 
 export default function Layout({ children }) {
   const { logout, admin, isAdministrator, branches, selectedBranchId, switchBranch } = useAuth();
-  const currentBranch = branches.find((branch) => branch.branch_id === (admin?.branchId || selectedBranchId));
+  const activeBranchId = isAdministrator
+    ? (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : admin?.branchId)
+    : admin?.branchId;
+  const currentBranch = branches.find((branch) => branch.branch_id === activeBranchId);
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -196,7 +200,11 @@ export default function Layout({ children }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6">
+      {/* Remount the routed page on branch switch so every view refetches with the new X-Branch-Id. */}
+      <main
+        key={selectedBranchId || "all"}
+        className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6"
+      >
         {children}
       </main>
 
@@ -205,6 +213,8 @@ export default function Layout({ children }) {
           &copy; {getManilaYear()} RCLPG Portal. All rights reserved.
         </p>
       </footer>
+
+      <BranchSwitcherFab />
 
       {profileOpen && !isAdministrator && (
         <StaffProfileModal onClose={() => setProfileOpen(false)} onLogout={handleLogout} />

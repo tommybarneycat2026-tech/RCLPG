@@ -1,0 +1,37 @@
+/* Branch-switch screen wash: fades in to white while the chosen card zooms through.
+   Eases in like the zoom (cubic-bezier from ZoomThroughTransition). */
+@keyframes branch-wash-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.branch-wash-fade-in {
+  animation-name: branch-wash-fade-in;
+  animation-timing-function: cubic-bezier(0.7, 0, 0.84, 0);
+  animation-fill-mode: both;
+}
+
+/*
+ * Lighter Folder rendering for the mobile branch switcher (applied via the
+ * Folder className). Folder.css animates large, lift-dependent card shadows and
+ * blurred shade layers, which repaint on every animation frame and drop frames on
+ * phones. These overrides keep the look but make those layers static and cheap.
+ */
+.branch-folder-lite .folder-item {
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+.branch-folder-lite .folder-shade {
+  filter: none;
+}
+
+.branch-folder-lite.folder-root[data-mode='book'] .folder-ground,
+.branch-folder-lite .folder-cast {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
