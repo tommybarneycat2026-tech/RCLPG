@@ -35,7 +35,7 @@ export async function createExpense({ expenses, amount, date, branchId }) {
 
 export async function getExpenseById(expensesId) {
   const result = await query(
-    `SELECT expenses_id, expenses, amount, date FROM expenses WHERE expenses_id = $1`,
+    `SELECT expenses_id, expenses, amount, date, branch_id FROM expenses WHERE expenses_id = $1`,
     [expensesId],
   );
   return result.rows[0] || null;

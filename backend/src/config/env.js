@@ -19,4 +19,8 @@ export const env = {
   seedAdminUsername: process.env.SEED_ADMIN_USERNAME || 'admin',
   seedAdminPassword: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
   seedAdminName: process.env.SEED_ADMIN_NAME || 'System Admin',
+  // Audit logs older than this many days are deleted automatically. 0 = keep forever.
+  auditLogRetentionDays: process.env.AUDIT_LOG_RETENTION_DAYS === undefined
+    ? 365
+    : Math.max(0, Number(process.env.AUDIT_LOG_RETENTION_DAYS) || 0),
 };

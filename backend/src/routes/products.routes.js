@@ -23,6 +23,11 @@ router.put(
   validate,
 );
 router.patch(
+  "/:productId/stock",
+  requireAdministrator,
+  ...productController.addStock,
+);
+router.patch(
   "/:productId/archive",
   requireAdministrator,
   ...productController.archiveProduct,

@@ -18,6 +18,8 @@ import brandRoutes from "./routes/brands.routes.js";
 import branchRoutes from "./routes/branches.routes.js";
 import utilityRoutes from "./routes/utilities.routes.js";
 import locationRoutes from "./routes/locations.routes.js";
+import auditLogRoutes from "./routes/auditLogs.routes.js";
+import { startAuditLogRetention } from "./utils/auditRetention.js";
 import { createRealtimeServer } from "./utils/realtime.js";
 
 const app = express();
@@ -54,10 +56,12 @@ app.use("/api/brands", brandRoutes);
 app.use("/api/branches", branchRoutes);
 app.use("/api/utilities", utilityRoutes);
 app.use("/api/locations", locationRoutes);
+app.use("/api/audit-logs", auditLogRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
 
 server.listen(env.port, () => {
   console.log(`RCLPG API listening on port ${env.port}`);
+  startAuditLogRetention();
 });

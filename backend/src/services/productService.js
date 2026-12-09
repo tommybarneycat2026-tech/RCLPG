@@ -318,6 +318,34 @@ export async function deleteProduct(productId, branchId = null) {
   return deletedProduct;
 }
 
+// Adds received stock to one branch's inventory row. The row is locked first so
+// concurrent additions (or sales) cannot overwrite each other.
+export async function addProductStock(productId, quantity, branchId) {
+  const amount = Number(quantity);
+  if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
+  if (!branchId) throw new AppError("Select a specific branch", 400);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query(
+      `SELECT stock_quantity FROM branch_inventory WHERE branch_id=$1 AND product_id=$2 FOR UPDATE`,
+      [branchId, productId],
+    );
+    if (!locked.rows[0]) throw new AppError("Product not found in this branch", 404);
+    const previousStock = Number(locked.rows[0].stock_quantity || 0);
+    await adjustStock(productId, amount, client, branchId);
+    await client.query("COMMIT");
+    const product = await getProductById(productId, null, branchId);
+    return { product, previousStock, addedQuantity: amount };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function adjustStock(productId, delta, client, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
   const product = await getProductById(productId, client, branchId);

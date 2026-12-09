@@ -113,6 +113,49 @@ function BranchCardBody({ item, active }) {
   );
 }
 
+// Mobile card: one row (icon, name/location/counts, badges) so several branches fit on screen.
+function BranchCardBodyCompact({ item, active }) {
+  const inactive = item.status === "inactive";
+  const hasCounts = Number.isFinite(item.staffCount) || Number.isFinite(item.customerCount);
+  return (
+    <div className="flex items-center gap-3">
+      <span
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+          active ? "bg-red-600 text-white" : "bg-slate-100 text-slate-500"
+        }`}
+      >
+        <BranchIcon />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-sm font-black leading-snug text-slate-900">{item.name}</span>
+        <span className="flex min-w-0 items-center gap-1 text-xs font-medium leading-snug text-slate-500">
+          {item.id !== ALL_BRANCHES_ID && <PinIcon />}
+          <span className="truncate">{item.location || (item.id === ALL_BRANCHES_ID ? "Combined view" : "No location set")}</span>
+        </span>
+        {hasCounts && (
+          <span className="text-[11px] font-semibold leading-snug text-slate-400">
+            {item.staffCount ?? 0} staff · {item.customerCount ?? 0} customers
+          </span>
+        )}
+      </span>
+      {(active || inactive) && (
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          {active && (
+            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              Current
+            </span>
+          )}
+          {inactive && (
+            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Inactive
+            </span>
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
 // Panel of branch cards (one per row of the branches table, plus "All Branches").
 // Picking another branch grows a red circle from the card until it fills the screen,
 // then the selector closes, the red fades to a dim backdrop and a confirmation modal shows.
@@ -240,7 +283,13 @@ export default function BranchSelectorPanel({ open, onClose }) {
   return (
     <>
       {mounted && (
-        <div className="fixed inset-x-0 bottom-0 top-24 z-[60]" role="dialog" aria-modal="true" aria-label="Branch Selector">
+        <div
+          // Mobile: full-screen so the backdrop also covers the header. Desktop: drops down below the header.
+          className={`fixed z-[60] ${isMobile ? "inset-0 h-dvh" : "inset-x-0 bottom-0 top-24"}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Branch Selector"
+        >
           <button
             type="button"
             className={`absolute inset-0 h-full w-full cursor-default transition-opacity ease-out ${
@@ -251,9 +300,15 @@ export default function BranchSelectorPanel({ open, onClose }) {
             tabIndex={-1}
             onClick={onClose}
           />
-          <div className="pointer-events-none relative mx-auto max-w-7xl px-3 pt-3 sm:px-6 lg:px-8">
+          <div
+            className={`pointer-events-none relative mx-auto ${
+              isMobile ? "flex h-full items-center p-3" : "max-w-7xl px-3 pt-3 sm:px-6 lg:px-8"
+            }`}
+          >
             <div
-              className={`pointer-events-auto ml-auto flex max-h-[calc(100vh-7.5rem)] w-full origin-top-right flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl transition-all xl:max-w-6xl ${
+              className={`pointer-events-auto ml-auto flex w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl transition-all xl:max-w-6xl ${
+                isMobile ? "max-h-full origin-center" : "max-h-[calc(100vh-7.5rem)] origin-top-right"
+              } ${
                 visible ? "translate-y-0 scale-100 opacity-100" : "-translate-y-4 scale-95 opacity-0"
               }`}
               style={{ transitionDuration: `${PANEL_MS}ms`, transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
@@ -275,7 +330,7 @@ export default function BranchSelectorPanel({ open, onClose }) {
                   </svg>
                 </button>
               </div>
-              <div className="grid grid-cols-1 gap-3 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
+              <div className="grid min-h-0 grid-cols-1 gap-2 overflow-y-auto overscroll-contain p-3 sm:grid-cols-2 sm:gap-3 sm:p-5 lg:grid-cols-4">
                 {items.map((item, index) => {
                   const active = sameId(item.id, activeId);
                   return (
@@ -285,13 +340,17 @@ export default function BranchSelectorPanel({ open, onClose }) {
                       onClick={(event) => handlePick(item, event)}
                       aria-current={active ? "true" : undefined}
                       style={{ animationDelay: `${80 + Math.min(index, 12) * CARD_STAGGER_MS}ms` }}
-                      className={`branch-selector-card-in min-h-[140px] rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
+                      className={`branch-selector-card-in rounded-xl border text-left ${isMobile ? "p-3" : "min-h-[140px] p-4"} transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
                         active
                           ? "border-red-300 bg-red-50 ring-1 ring-red-200"
                           : "border-slate-200 bg-white hover:border-red-200"
                       } ${item.status === "inactive" ? "opacity-75" : ""}`}
                     >
-                      <BranchCardBody item={item} active={active} />
+                      {isMobile ? (
+                        <BranchCardBodyCompact item={item} active={active} />
+                      ) : (
+                        <BranchCardBody item={item} active={active} />
+                      )}
                     </button>
                   );
                 })}

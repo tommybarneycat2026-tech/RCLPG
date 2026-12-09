@@ -5,6 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { PageSkeleton } from "./ui/skeletons";
 import Modal from "./Modal";
 import InventoryDetailModal from "./InventoryDetailModal";
+import AddStockModal from "./AddStockModal";
 import UtilityInventoryOverview from "./UtilityInventoryOverview";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
@@ -29,18 +30,23 @@ function healthBadgeClass(indicator) {
 }
 
 export default function UtilitiesInventory() {
-  const { isAdministrator, branches, admin } = useAuth();
+  const { isAdministrator, branches, admin, selectedBranchId } = useAuth();
   const { showToast } = useToast();
   const isMobile = useIsMobile();
+  const allBranchesSelected = !selectedBranchId || selectedBranchId === "all";
+  // The Branch filter only applies to administrators viewing All Branches; otherwise the
+  // catalog stays on the branch chosen in the Branch Selector (the page remounts on switch).
+  const showBranchFilter = isAdministrator && allBranchesSelected;
   const [utilities, setUtilities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [utilityFilter, setUtilityFilter] = useState("");
-  const [branchFilter, setBranchFilter] = useState("");
+  const [branchFilter, setBranchFilter] = useState(isAdministrator && !allBranchesSelected ? selectedBranchId : "");
   const [stockTierFilter, setStockTierFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
+  const [addStockTarget, setAddStockTarget] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
@@ -219,6 +225,7 @@ export default function UtilitiesInventory() {
       ],
       onDelete: isAdministrator ? () => { setMobileDetail(null); setDeleteTarget(row); } : null,
       onEdit: isAdministrator ? () => { setMobileDetail(null); openEdit(row); } : null,
+      onAddStock: isAdministrator && !row.is_archived ? () => { setMobileDetail(null); setAddStockTarget(row); } : null,
     });
   };
 
@@ -277,7 +284,7 @@ export default function UtilitiesInventory() {
           <h2 className="text-base font-bold text-slate-900">Quick Catalog Interactive Filters</h2>
           <p className="text-xs text-slate-400">All filters work together</p>
         </div>
-        <div className={`grid grid-cols-1 gap-3 ${isAdministrator ? "lg:grid-cols-3" : "lg:grid-cols-2"} lg:items-end`}>
+        <div className={`grid grid-cols-1 gap-3 ${showBranchFilter ? "lg:grid-cols-3" : "lg:grid-cols-2"} lg:items-end`}>
           <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <span className="mb-1 block">Utility</span>
             <select
@@ -289,7 +296,7 @@ export default function UtilitiesInventory() {
               {utilityNames.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
-          {isAdministrator && (
+          {showBranchFilter && (
             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <span className="mb-1 block">Branch</span>
               <select
@@ -317,12 +324,12 @@ export default function UtilitiesInventory() {
           </label>
         </div>
 
-        {(utilityFilter || branchFilter || stockTierFilter) && (
+        {(utilityFilter || (showBranchFilter && branchFilter) || stockTierFilter) && (
           <button
             type="button"
             onClick={() => {
               setUtilityFilter("");
-              setBranchFilter("");
+              if (showBranchFilter) setBranchFilter("");
               setStockTierFilter("");
             }}
             className="w-full self-start whitespace-nowrap text-xs font-bold text-red-600 hover:underline"
@@ -430,7 +437,18 @@ export default function UtilitiesInventory() {
       </Modal>}
 
       {deleteTarget && <Modal title="Archive Utility" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" disabled={saving} onClick={archive} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"><ButtonLabel loading={saving} loadingText="Deleting...">Delete</ButtonLabel></button></>}><p className="text-sm text-slate-600">Archive <strong>{deleteTarget.name}</strong> for this branch?</p></Modal>}
-      {mobileDetail && <InventoryDetailModal title={mobileDetail.title} onClose={() => setMobileDetail(null)} details={mobileDetail.details} onDelete={mobileDetail.onDelete} onEdit={mobileDetail.onEdit} />}
+      {mobileDetail && <InventoryDetailModal title={mobileDetail.title} onClose={() => setMobileDetail(null)} details={mobileDetail.details} onDelete={mobileDetail.onDelete} onEdit={mobileDetail.onEdit} onAddStock={mobileDetail.onAddStock} />}
+
+      {isAdministrator && addStockTarget && (
+        <AddStockModal
+          itemName={addStockTarget.name}
+          branchName={addStockTarget.branch_name}
+          currentStock={addStockTarget.stock_quantity}
+          onSubmit={(quantity) => api.addUtilityStock(addStockTarget.utility_id, { quantity, branchId: addStockTarget.branch_id })}
+          onAdded={loadData}
+          onClose={() => setAddStockTarget(null)}
+        />
+      )}
     </div>
   );
 }

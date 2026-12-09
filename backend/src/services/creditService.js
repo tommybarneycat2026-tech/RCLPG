@@ -138,6 +138,19 @@ export async function createInstallmentPayment(saleId, amount, branchId = null) 
   }
 }
 
+export async function getPaymentRecordById(creditId) {
+  const result = await query(
+    `SELECT ch.credit_id, ch.sales_id, ch.payment_option, ch.balance_paid, ch.date_paid,
+            sr.branch_id, c.name AS customer_name
+     FROM credit_history ch
+     JOIN sales_records sr ON sr.sale_id = ch.sales_id
+     LEFT JOIN customers c ON c.customer_id = sr.customer_id AND c.branch_id = sr.branch_id
+     WHERE ch.credit_id = $1`,
+    [creditId],
+  );
+  return result.rows[0] || null;
+}
+
 export async function updatePaymentRecord(creditId, amount, date = null) {
   const client = await pool.connect();
   try {

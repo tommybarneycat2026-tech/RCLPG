@@ -6,6 +6,7 @@ import { subscribeRealtime } from "../utils/realtime";
 import { PageSkeleton } from "../components/ui/skeletons";
 import Modal from "../components/Modal";
 import InventoryDetailModal from "../components/InventoryDetailModal";
+import AddStockModal from "../components/AddStockModal";
 import BrandAutocomplete from "../components/BrandAutocomplete";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilitiesInventory from "../components/UtilitiesInventory";
@@ -154,7 +155,11 @@ export default function InventoryPage() {
   const [products, setProducts] = useState([]);
   const [brands, setBrands] = useState([]);
   const [brandFilter, setBrandFilter] = useState("");
-  const [branchFilter, setBranchFilter] = useState(isAdministrator ? selectedBranchId || "" : "");
+  const allBranchesSelected = !selectedBranchId || selectedBranchId === "all";
+  // The Branch filter only applies to administrators viewing All Branches; otherwise the
+  // catalog stays on the branch chosen in the Branch Selector (the page remounts on switch).
+  const showBranchFilter = isAdministrator && allBranchesSelected;
+  const [branchFilter, setBranchFilter] = useState(isAdministrator && !allBranchesSelected ? selectedBranchId : "");
   const [conditionFilter, setConditionFilter] = useState("");
   const [stockTierFilter, setStockTierFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -163,6 +168,7 @@ export default function InventoryPage() {
   const [editProduct, setEditProduct] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
+  const [addStockTarget, setAddStockTarget] = useState(null);
   const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inventoryRefreshKey, setInventoryRefreshKey] = useState(0);
@@ -256,6 +262,12 @@ export default function InventoryPage() {
         ? () => {
             setMobileDetail(null);
             setEditProduct(product);
+          }
+        : null,
+      onAddStock: isAdministrator && !product.is_archived
+        ? () => {
+            setMobileDetail(null);
+            setAddStockTarget(product);
           }
         : null,
     });
@@ -449,7 +461,7 @@ export default function InventoryPage() {
           </h2>
           <p className="text-xs text-slate-400">All filters work together</p>
         </div>
-        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isAdministrator ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} lg:items-end`}>
+        <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${showBranchFilter ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} lg:items-end`}>
           <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <span className="mb-1 block">Brand</span>
             <select
@@ -465,7 +477,7 @@ export default function InventoryPage() {
               ))}
             </select>
           </label>
-          {isAdministrator && (
+          {showBranchFilter && (
             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
               <span className="mb-1 block">Branch</span>
               <select
@@ -509,12 +521,12 @@ export default function InventoryPage() {
           </label>
         </div>
 
-        {(brandFilter || (isAdministrator && branchFilter) || conditionFilter || stockTierFilter) && (
+        {(brandFilter || (showBranchFilter && branchFilter) || conditionFilter || stockTierFilter) && (
           <button
             type="button"
             onClick={() => {
               setBrandFilter("");
-              if (isAdministrator) setBranchFilter("");
+              if (showBranchFilter) setBranchFilter("");
               setConditionFilter("");
               setStockTierFilter("");
             }}
@@ -981,6 +993,26 @@ export default function InventoryPage() {
           details={mobileDetail.details}
           onDelete={mobileDetail.onDelete}
           onEdit={mobileDetail.onEdit}
+          onAddStock={mobileDetail.onAddStock}
+        />
+      )}
+
+      {isAdministrator && addStockTarget && (
+        <AddStockModal
+          itemName={`${addStockTarget.brand} ${formatWeightLabel(addStockTarget.weight_class)} · ${addStockTarget.status || ""}`}
+          branchName={addStockTarget.branch_name}
+          currentStock={addStockTarget.stock_quantity}
+          onSubmit={(quantity) =>
+            api.addProductStock(addStockTarget.product_id, {
+              quantity,
+              branchId: addStockTarget.branch_id || branchFilter || selectedBranchId || undefined,
+            })
+          }
+          onAdded={() => {
+            loadData();
+            setInventoryRefreshKey((k) => k + 1);
+          }}
+          onClose={() => setAddStockTarget(null)}
         />
       )}
 

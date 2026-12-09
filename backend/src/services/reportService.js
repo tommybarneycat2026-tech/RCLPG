@@ -1153,6 +1153,33 @@ export async function buildUtilitySalesPdfBuffer(rows, title, periodLabel, gener
   });
 }
 
+// The built-in PDF fonts cannot render the peso sign or arrows.
+function toPdfSafeText(value) {
+  return String(value ?? '')
+    .replace(/₱/g, 'PHP ')
+    .replace(/→/g, '->')
+    .replace(/…/g, '...');
+}
+
+export async function buildAuditLogPdfBuffer(rows, title, periodLabel, filterLabel, generatedBy) {
+  return buildTablePdfBuffer({
+    title,
+    periodLabel,
+    filterLabel,
+    generatedBy,
+    rows,
+    emptyMessage: 'No audit logs found for the selected filters.',
+    columns: [
+      { header: 'Date & Time', width: 0.14, value: (row) => formatPdfDate(row.created_at, true) },
+      { header: 'User', width: 0.14, value: (row) => [row.actor_name || 'Unknown user', row.actor_role ? `(${row.actor_role})` : ''].filter(Boolean).join(' ') },
+      { header: 'Branch', width: 0.11, value: (row) => row.branch_name || 'All Branches' },
+      { header: 'Module', width: 0.11, value: (row) => row.module || '-' },
+      { header: 'Action', width: 0.09, value: (row) => row.action || '-' },
+      { header: 'Description', width: 0.41, value: (row) => toPdfSafeText(row.description) || '-' },
+    ],
+  });
+}
+
 export async function buildCustomerListPdfBuffer(rows, title, filterLabel, generatedBy) {
   return buildTablePdfBuffer({
     title,

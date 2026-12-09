@@ -9,6 +9,7 @@ import ViewUserModal from '../components/ViewUserModal';
 import AddMemberModal from '../components/AddMemberModal';
 import TablePagination from '../components/TablePagination';
 import BranchesPage from './BranchesPage';
+import AuditLogsSection from '../components/AuditLogsSection';
 import useIsMobile from '../hooks/useIsMobile';
 import { isAdministratorRole } from '../utils/roles';
 import { formatRoleLabel } from '../utils/roles';
@@ -440,6 +441,12 @@ export default function AdminProfilePage() {
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <BranchesPage embedded refreshKey={branchesRefreshKey} onChanged={loadUsers} />
       </section>
+
+      {isAdministratorRole(profile?.role) && (
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <AuditLogsSection />
+        </section>
+      )}
 
 
       {viewUserId && (

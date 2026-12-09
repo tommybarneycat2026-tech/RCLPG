@@ -5,6 +5,14 @@ import { asyncHandler } from '../middleware/errorHandler.js';
 import { broadcastRealtime } from '../utils/realtime.js';
 import { isAdministratorRole } from '../utils/roles.js';
 import { resolveExportBranchId } from '../utils/branchScope.js';
+import { logAudit, safeLookup, diffChanges } from '../utils/auditLog.js';
+
+const CUSTOMER_AUDIT_FIELDS = [
+  ['name', 'Name'],
+  ['phone_number', 'Phone Number'],
+  ['location', 'Location'],
+  ['customer_type_name', 'Customer Type'],
+];
 
 export const listCustomers = [
   q('search').optional().isString(),
@@ -57,6 +65,13 @@ export const downloadCustomerList = [
       req.query.filterSummary || 'All customers',
       req.user?.name,
     );
+    logAudit(req, {
+      module: 'Report Download',
+      action: 'Download',
+      branchId,
+      description: `Downloaded ${title} PDF (${rows.length} customers) — ${req.query.filterSummary || 'All customers'}`,
+      details: { report: title, format: 'PDF', rowCount: rows.length, filters: req.query },
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="RCLPG_Customer_List_${Date.now()}.pdf"`);
     res.send(buffer);
@@ -74,6 +89,7 @@ export const updateCustomer = [
   body('barangayCode').optional({ values: 'falsy' }).isString(),
   body('streetAddress').optional({ values: 'falsy' }).trim().isString(),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() => customerService.getCustomerById(req.params.customerId));
     const customer = await customerService.updateCustomer(
       req.params.customerId,
       {
@@ -88,6 +104,14 @@ export const updateCustomer = [
       },
       req.user?.branchId || null,
     );
+    logAudit(req, {
+      module: 'Customer',
+      action: 'Update',
+      entityId: customer?.customer_id,
+      branchId: customer?.branch_id,
+      description: `Edited customer "${customer?.name}"`,
+      details: { changes: diffChanges(before, customer, CUSTOMER_AUDIT_FIELDS) },
+    });
     broadcastRealtime('customers:changed', { action: 'updated', customer });
     res.json({ success: true, data: customer });
   }),
@@ -100,6 +124,15 @@ export const archiveCustomer = [
       req.params.customerId,
       req.user?.branchId || null,
     );
+    const archived = await safeLookup(() => customerService.getCustomerById(req.params.customerId));
+    logAudit(req, {
+      module: 'Customer',
+      action: 'Archive',
+      entityId: customer?.customer_id,
+      branchId: archived?.branch_id,
+      description: `Archived customer "${customer?.name}"`,
+      details: { record: { Name: customer?.name, 'Phone Number': customer?.phone_number, Location: customer?.location } },
+    });
     broadcastRealtime('customers:changed', { action: 'archived', customer });
     res.json({ success: true, data: customer });
   }),
@@ -157,6 +190,14 @@ export const createCustomer = [
       streetAddress: req.body.streetAddress,
       customerTypeId: req.body.customer_type_id,
       branchId,
+    });
+    logAudit(req, {
+      module: 'Customer',
+      action: 'Create',
+      entityId: customer?.customer_id,
+      branchId: customer?.branch_id,
+      description: `Added customer "${customer?.name}"${customer?.customer_type_name ? ` (${customer.customer_type_name})` : ''}`,
+      details: { record: { Name: customer?.name, 'Phone Number': customer?.phone_number, Location: customer?.location, 'Customer Type': customer?.customer_type_name } },
     });
     broadcastRealtime('customers:changed', { action: 'created', customer });
     res.status(201).json({ success: true, data: customer });

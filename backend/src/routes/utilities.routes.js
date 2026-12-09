@@ -9,6 +9,7 @@ router.use(authenticate);
 router.get("/", ...utilityController.listUtilities, validate);
 router.post("/", requireAdministrator, ...utilityController.createUtility, validate);
 router.put("/:utilityId", requireAdministrator, ...utilityController.updateUtility, validate);
+router.patch("/:utilityId/stock", requireAdministrator, ...utilityController.addUtilityStock);
 router.delete("/:utilityId", requireAdministrator, ...utilityController.archiveUtility, validate);
 
 router.get("/sales", ...utilityController.listUtilitySales, validate);

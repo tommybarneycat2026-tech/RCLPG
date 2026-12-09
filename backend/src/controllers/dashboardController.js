@@ -9,9 +9,21 @@ import { asyncHandler } from "../middleware/errorHandler.js";
 import { isAdministratorRole } from "../utils/roles.js";
 import { resolveExportBranchId } from "../utils/branchScope.js";
 import { describeExportPeriod } from "../utils/dateFilters.js";
+import { logAudit } from "../utils/auditLog.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (value) => UUID_PATTERN.test(String(value));
+
+function logDownload(req, { report, format, periodLabel, rowCount = null, branchId = null }) {
+  const formatLabel = String(format || "pdf").toUpperCase() === "EXCEL" ? "Excel" : "PDF";
+  logAudit(req, {
+    module: "Report Download",
+    action: "Download",
+    branchId,
+    description: `Downloaded ${report} ${formatLabel}${periodLabel ? ` (${periodLabel})` : ""}${rowCount != null ? ` — ${rowCount} rows` : ""}`,
+    details: { report, format: formatLabel, rowCount, filters: req.query },
+  });
+}
 
 export const getMetrics = asyncHandler(async (req, res) => {
   // Brand-level sales distribution now lives inside the Sales Report
@@ -55,6 +67,13 @@ export const exportReport = [
 
     const title = `RCLPG Sales Report - ${period}`;
     const filenameBase = `RCLPG_Sales_${period}_${Date.now()}`;
+    logDownload(req, {
+      report: "Sales Export",
+      format,
+      periodLabel: describeExportPeriod(period, startDate, endDate),
+      rowCount: rows.length,
+      branchId: req.user?.branchId || null,
+    });
 
     if (format === "excel") {
       const buffer = await reportService.buildExcelBuffer(rows, title);
@@ -154,6 +173,13 @@ export const downloadSalesLog = [
         : null;
 
     const title = 'RCLPG Customer & Sales Log';
+    logDownload(req, {
+      report: 'Sales Log',
+      format: format || 'pdf',
+      periodLabel: describeExportPeriod(exportPeriod, startDate, endDate),
+      rowCount: rows.length,
+      branchId,
+    });
     if (format === 'pdf' || !format) {
       const buffer = await reportService.buildSalesLogPdfBuffer(rows, title, req.user?.name, analytics);
       const filenameBase = `RCLPG_Sales_Log_${period}_${Date.now()}`;
@@ -202,6 +228,12 @@ export const downloadSalesReport = [
     };
 
     const title = 'RCLPG Sales Report';
+    logDownload(req, {
+      report: 'Sales Report',
+      format: format || 'pdf',
+      periodLabel: String(periodLabels[period] || period),
+      branchId: req.user?.branchId || null,
+    });
     if (format === 'pdf' || !format) {
       const buffer = await reportService.buildSalesReportPdfBuffer(
         analytics,
@@ -259,6 +291,13 @@ export const downloadCreditLog = [
     };
 
     const buffer = await reportService.buildCreditLogPdfBuffer(filtered, 'RCLPG Credit Log Report', summary, req.user?.name);
+    logDownload(req, {
+      report: 'Credit Log',
+      format: 'pdf',
+      periodLabel: summary.periodLabel,
+      rowCount: filtered.length,
+      branchId,
+    });
     const filenameBase = `RCLPG_Credit_Log_${Date.now()}`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filenameBase}.pdf"`);
@@ -286,6 +325,13 @@ export const downloadExpenseLog = [
       : (req.user?.branchId || null);
     const rows = await expenseService.getExpensesForExport(period, startDate, endDate, branchId, expense || '');
     const buffer = await reportService.buildExpenseLogPdfBuffer(rows, 'RCLPG Expense Log', req.user?.name);
+    logDownload(req, {
+      report: 'Expense Log',
+      format: 'pdf',
+      periodLabel: describeExportPeriod(period, startDate, endDate),
+      rowCount: rows.length,
+      branchId,
+    });
     const filenameBase = `RCLPG_Expense_Log_${Date.now()}`;
 
     res.setHeader('Content-Type', 'application/pdf');

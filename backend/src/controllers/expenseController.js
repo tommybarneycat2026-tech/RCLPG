@@ -3,6 +3,14 @@ import * as expenseService from "../services/expenseService.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { broadcastRealtime } from "../utils/realtime.js";
 import { isAdministratorRole } from "../utils/roles.js";
+import { logAudit, safeLookup, diffChanges, peso } from "../utils/auditLog.js";
+
+const EXPENSE_AUDIT_FIELDS = [
+  ["expenses", "Expense"],
+  ["amount", "Amount"],
+  ["date", "Date"],
+  ["branch_id", "Branch"],
+];
 
 export const listExpenses = [
   q("todayOnly").optional().isIn(["true", "false"]),
@@ -51,6 +59,14 @@ export const createExpense = [
         ? (req.body.branchId || null)
         : (req.user?.branchId || null),
     });
+    logAudit(req, {
+      module: "Expense",
+      action: "Create",
+      entityId: expense?.expenses_id,
+      branchId: expense?.branch_id,
+      description: `Recorded expense "${expense?.expenses}" — ${peso(expense?.amount)}`,
+      details: { record: { Expense: expense?.expenses, Amount: Number(expense?.amount), Date: expense?.date } },
+    });
     broadcastRealtime("expenses:changed", { action: "created", expense });
     res.status(201).json({ success: true, data: expense });
   }),
@@ -70,6 +86,7 @@ export const updateExpense = [
   body("date").optional().isISO8601().withMessage("Invalid date format"),
   body("branchId").optional().isUUID().withMessage("Invalid branch id"),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.updateExpense(req.params.expensesId, {
       expenses: req.body.expenses,
       amount: req.body.amount,
@@ -77,6 +94,14 @@ export const updateExpense = [
       branchId: isAdministratorRole(req.admin?.role)
         ? (req.body.branchId || null)
         : (req.user?.branchId || null),
+    });
+    logAudit(req, {
+      module: "Expense",
+      action: "Update",
+      entityId: req.params.expensesId,
+      branchId: expense?.branch_id,
+      description: `Edited expense "${expense?.expenses}" — ${peso(expense?.amount)}`,
+      details: { changes: diffChanges(before, expense, EXPENSE_AUDIT_FIELDS) },
     });
     broadcastRealtime("expenses:changed", { action: "updated", expense });
     res.json({ success: true, data: expense });
@@ -86,7 +111,16 @@ export const updateExpense = [
 export const deleteExpense = [
   param("expensesId").isInt().withMessage("Invalid expense id"),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.deleteExpense(req.params.expensesId);
+    logAudit(req, {
+      module: "Expense",
+      action: "Delete",
+      entityId: req.params.expensesId,
+      branchId: before?.branch_id,
+      description: `Deleted expense "${expense?.expenses}" — ${peso(expense?.amount)}`,
+      details: { deletedRecord: { Expense: expense?.expenses, Amount: Number(expense?.amount), Date: expense?.date } },
+    });
     broadcastRealtime("expenses:changed", { action: "deleted", expense });
     res.json({ success: true, data: expense });
   }),

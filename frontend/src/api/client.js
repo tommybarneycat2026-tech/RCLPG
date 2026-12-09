@@ -176,6 +176,8 @@ export const api = {
   },
   createProduct: (body) =>
     request("/products", { method: "POST", body: JSON.stringify(body) }),
+  addProductStock: (productId, body) =>
+    request(`/products/${productId}/stock`, { method: "PATCH", body: JSON.stringify(body) }),
   archiveProduct: (productId, body = {}) =>
     request(`/products/${productId}/archive`, { method: "PATCH", body: JSON.stringify(body) }),
   updateProduct: (productId, body) =>
@@ -321,6 +323,7 @@ export const api = {
   createUtility: (body) => request("/utilities", { method: "POST", body: JSON.stringify(body) }),
   updateUtility: (utilityId, body) => request(`/utilities/${utilityId}`, { method: "PUT", body: JSON.stringify(body) }),
   archiveUtility: (utilityId) => request(`/utilities/${utilityId}`, { method: "DELETE" }),
+  addUtilityStock: (utilityId, body) => request(`/utilities/${utilityId}/stock`, { method: "PATCH", body: JSON.stringify(body) }),
   getUtilitySales: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/utilities/sales${qs ? `?${qs}` : ""}`);
@@ -328,6 +331,28 @@ export const api = {
   createUtilitySale: (body) => request("/utilities/sales", { method: "POST", body: JSON.stringify(body) }),
   updateUtilitySale: (saleId, body) => request(`/utilities/sales/${saleId}`, { method: "PUT", body: JSON.stringify(body) }),
   deleteUtilitySale: (saleId) => request(`/utilities/sales/${saleId}`, { method: "DELETE" }),
+  getAuditLogs: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/audit-logs${qs ? `?${qs}` : ""}`);
+  },
+  getAuditLogOptions: () => request("/audit-logs/options"),
+  countAuditLogs: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/audit-logs/count${qs ? `?${qs}` : ""}`);
+  },
+  downloadAuditLogs: async (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    const response = await request(`/audit-logs/export${qs ? `?${qs}` : ""}`);
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename="(.+)"/);
+    const filename = match?.[1] || `RCLPG_Audit_Logs_${Date.now()}.pdf`;
+    return { blob, filename };
+  },
+  deleteAuditLogs: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/audit-logs${qs ? `?${qs}` : ""}`, { method: "DELETE" });
+  },
   getBranches: () => request("/branches"),
   createBranch: (body) => request("/branches", { method: "POST", body: JSON.stringify(body) }),
   updateBranch: (branchId, body) => request(`/branches/${branchId}`, { method: "PUT", body: JSON.stringify(body) }),

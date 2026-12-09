@@ -206,7 +206,10 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
 
 export default function CreditLogsPage() {
   const { showToast } = useToast();
-  const { isAdministrator, branches } = useAuth();
+  const { isAdministrator, branches, selectedBranchId } = useAuth();
+  const allBranchesSelected = !selectedBranchId || selectedBranchId === 'all';
+  // Branch filter is only for administrators viewing All Branches (page remounts on branch switch).
+  const showBranchFilter = isAdministrator && allBranchesSelected;
   const [credits, setCredits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -216,7 +219,7 @@ export default function CreditLogsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('');
   const [weightClassFilter, setWeightClassFilter] = useState('');
-  const [branchFilter, setBranchFilter] = useState('');
+  const [branchFilter, setBranchFilter] = useState(isAdministrator && !allBranchesSelected ? selectedBranchId : '');
   const pageSize = 10;
   const [activeModal, setActiveModal] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
@@ -430,7 +433,7 @@ export default function CreditLogsPage() {
             </label>
           </>
         )}
-        {isAdministrator && (
+        {showBranchFilter && (
           <label className="text-xs font-bold uppercase tracking-wider text-slate-500 md:w-48">
             <span className="mb-1 block">Branch</span>
             <select

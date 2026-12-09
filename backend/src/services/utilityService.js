@@ -91,6 +91,37 @@ export async function createUtility({ utilityId = null, name = "", stockQuantity
   }
 }
 
+export async function getUtilityById(utilityId, branchId) {
+  if (!branchId) return null;
+  const result = await query(
+    `SELECT u.utility_id, u.name, bi.branch_id, b.name AS branch_name,
+            bi.stock_quantity, bi.original_price, bi.retail_price,
+            bi.is_archived, bi.archived_at, bi.created_at, bi.updated_at
+     FROM branch_utility_inventory bi JOIN utilities u ON u.utility_id=bi.utility_id
+     JOIN branches b ON b.branch_id=bi.branch_id
+     WHERE bi.branch_id=$1 AND bi.utility_id=$2`,
+    [branchId, utilityId],
+  );
+  return result.rows[0] ? normalizeUtility(result.rows[0]) : null;
+}
+
+// Adds received stock to one branch's utility inventory in a single atomic update.
+export async function addUtilityStock(utilityId, quantity, branchId) {
+  const amount = Number(quantity);
+  if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
+  if (!branchId) throw new AppError("Select a specific branch", 400);
+  const result = await query(
+    `UPDATE branch_utility_inventory
+     SET stock_quantity = stock_quantity + $3, updated_at = NOW()
+     WHERE branch_id=$1 AND utility_id=$2
+     RETURNING stock_quantity - $3 AS previous_stock`,
+    [branchId, utilityId, amount],
+  );
+  if (!result.rows[0]) throw new AppError("Utility not found in this branch", 404);
+  const utility = await getUtilityById(utilityId, branchId);
+  return { utility, previousStock: Number(result.rows[0].previous_stock), addedQuantity: amount };
+}
+
 export async function updateUtility(utilityId, payload, branchId) {
   if (!branchId) throw new AppError("Select a specific branch", 400);
   if (payload.stockQuantity !== undefined && (!Number.isInteger(Number(payload.stockQuantity)) || Number(payload.stockQuantity) < 0)) throw new AppError("Stock must be a whole number >= 0", 400);

@@ -4,6 +4,22 @@ import { PRODUCT_STATUSES, PRODUCT_WEIGHT_CLASSES } from "../utils/constants.js"
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { isAdministratorRole } from "../utils/roles.js";
 import { broadcastRealtime } from "../utils/realtime.js";
+import { validate } from "../middleware/validate.js";
+import { logAudit, safeLookup, diffChanges, peso, productLabel } from "../utils/auditLog.js";
+
+const PRODUCT_AUDIT_FIELDS = [
+  ["brand", "Brand"],
+  ["weight_class", "Weight Class"],
+  ["status", "Status"],
+  ["is_tradeable", "Tradeable"],
+  ["stock_quantity", "Stock"],
+  ["regular_retail", "Regular Retail"],
+  ["wholesale_price", "Wholesale Price"],
+  ["initial_price", "Initial Price"],
+];
+
+const productSnapshot = (product) =>
+  Object.fromEntries(PRODUCT_AUDIT_FIELDS.map(([key, label]) => [label, product?.[key] ?? null]));
 
 export const listProducts = [
   q("search").optional().isString(),
@@ -68,6 +84,14 @@ export const createProduct = [
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
     }, req.body.branchId || req.user?.branchId || null);
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Create",
+      entityId: product?.product_id,
+      branchId: product?.branch_id,
+      description: `Added LPG product ${productLabel(product)} — stock ${product?.stock_quantity}, retail ${peso(product?.regular_retail)}`,
+      details: { record: productSnapshot(product) },
+    });
     broadcastRealtime("inventory:changed", { action: "created", resource: "product", product });
     res.status(201).json({ success: true, data: product });
   }),
@@ -88,6 +112,9 @@ export const updateProduct = [
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const branchId = req.body.branchId || req.user?.branchId || null;
+    const before = branchId
+      ? await safeLookup(() => productService.getProductById(req.params.productId, null, branchId))
+      : null;
     const product = await productService.updateProduct(req.params.productId, {
       brand: req.body.brand,
       weightClass: req.body.weightClass,
@@ -98,7 +125,40 @@ export const updateProduct = [
       wholesalePrice: req.body.wholesalePrice,
       initialPrice: req.body.initialPrice,
     }, branchId);
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Update",
+      entityId: req.params.productId,
+      branchId: product?.branch_id || branchId,
+      description: `Edited LPG product ${productLabel(product)}`,
+      details: { changes: diffChanges(before, product, PRODUCT_AUDIT_FIELDS) },
+    });
     broadcastRealtime("inventory:changed", { action: "updated", resource: "product", product });
+    res.json({ success: true, data: product });
+  }),
+];
+
+export const addStock = [
+  param("productId").notEmpty(),
+  body("quantity").isInt({ min: 1 }).withMessage("Quantity must be a whole number of at least 1"),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
+  validate,
+  asyncHandler(async (req, res) => {
+    const branchId = req.body.branchId || req.user?.branchId || null;
+    const { product, previousStock, addedQuantity } = await productService.addProductStock(
+      req.params.productId,
+      req.body.quantity,
+      branchId,
+    );
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Add Stock",
+      entityId: req.params.productId,
+      branchId,
+      description: `Added ${addedQuantity} stock to ${productLabel(product)} (${previousStock} → ${product?.stock_quantity})`,
+      details: { changes: [{ field: "Stock", from: previousStock, to: product?.stock_quantity }], addedQuantity },
+    });
+    broadcastRealtime("inventory:changed", { action: "stock-updated", resource: "product", product });
     res.json({ success: true, data: product });
   }),
 ];
@@ -109,6 +169,14 @@ export const archiveProduct = [
   asyncHandler(async (req, res) => {
     const branchId = req.body.branchId || req.user?.branchId || null;
     const product = await productService.archiveProduct(req.params.productId, branchId);
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Archive",
+      entityId: req.params.productId,
+      branchId: product?.branch_id || branchId,
+      description: `Archived LPG product ${productLabel(product)}`,
+      details: { record: productSnapshot(product) },
+    });
     broadcastRealtime("inventory:changed", { action: "archived", resource: "product", product });
     res.json({ success: true, data: product });
   }),
@@ -119,7 +187,18 @@ export const deleteProduct = [
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const branchId = req.body.branchId || req.user?.branchId || null;
+    const before = await safeLookup(() =>
+      productService.getProductById(req.params.productId, null, branchId),
+    );
     const product = await productService.deleteProduct(req.params.productId, branchId);
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Delete",
+      entityId: req.params.productId,
+      branchId: before?.branch_id || branchId,
+      description: `Deleted LPG product ${productLabel(before || product)}`,
+      details: { deletedRecord: productSnapshot(before || product) },
+    });
     broadcastRealtime("inventory:changed", { action: "deleted", resource: "product", product });
     res.json({ success: true, data: product });
   }),

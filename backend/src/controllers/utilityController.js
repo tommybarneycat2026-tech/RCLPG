@@ -1,10 +1,31 @@
 import { body, param, query as q } from "express-validator";
 import { asyncHandler, AppError } from "../middleware/errorHandler.js";
 import { broadcastRealtime } from "../utils/realtime.js";
+import { validate } from "../middleware/validate.js";
 import { EXPORT_PERIODS, describeExportPeriod } from "../utils/dateFilters.js";
 import { resolveExportBranchId } from "../utils/branchScope.js";
 import * as utilityService from "../services/utilityService.js";
 import * as reportService from "../services/reportService.js";
+import { logAudit, safeLookup, diffChanges, peso } from "../utils/auditLog.js";
+
+const UTILITY_AUDIT_FIELDS = [
+  ["name", "Name"],
+  ["branch_name", "Branch"],
+  ["stock_quantity", "Stock"],
+  ["original_price", "Original Price"],
+  ["retail_price", "Retail Price"],
+];
+
+const UTILITY_SALE_AUDIT_FIELDS = [
+  ["customer_name", "Customer"],
+  ["utility_name", "Utility"],
+  ["sale_quantity", "Quantity"],
+  ["unit_price", "Unit Price"],
+  ["total_amount", "Total Amount"],
+];
+
+const snapshot = (record, fields) =>
+  Object.fromEntries(fields.map(([key, label]) => [label, record?.[key] ?? null]));
 
 export const listUtilities = [
   q("search").optional().isString(),
@@ -29,6 +50,14 @@ export const createUtility = [
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const data = await utilityService.createUtility(req.body, req.body.branchId || req.user?.branchId || null);
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Create",
+      entityId: data?.utility_id,
+      branchId: data?.branch_id,
+      description: `Added utility "${data?.name}" — stock ${data?.stock_quantity}, retail ${peso(data?.retail_price)}`,
+      details: { record: snapshot(data, UTILITY_AUDIT_FIELDS) },
+    });
     broadcastRealtime("utilities:changed", { action: "created", utility: data });
     res.status(201).json({ success: true, data });
   }),
@@ -43,9 +72,45 @@ export const updateUtility = [
   body("branchId").optional({ values: "falsy" }).isUUID(),
   body("originalBranchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() =>
+      utilityService.getUtilityById(req.params.utilityId, req.body.originalBranchId || req.body.branchId || req.user?.branchId || null),
+    );
     const data = await utilityService.updateUtility(req.params.utilityId, req.body, req.body.branchId || req.user?.branchId || null);
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Update",
+      entityId: req.params.utilityId,
+      branchId: data?.branch_id,
+      description: `Edited utility "${data?.name}"`,
+      details: { changes: diffChanges(before, data, UTILITY_AUDIT_FIELDS) },
+    });
     broadcastRealtime("utilities:changed", { action: "updated", utility: data });
     res.json({ success: true, data });
+  }),
+];
+
+export const addUtilityStock = [
+  param("utilityId").isUUID(),
+  body("quantity").isInt({ min: 1 }).withMessage("Quantity must be a whole number of at least 1"),
+  body("branchId").optional({ values: "falsy" }).isUUID(),
+  validate,
+  asyncHandler(async (req, res) => {
+    const branchId = req.body.branchId || req.user?.branchId || null;
+    const { utility, previousStock, addedQuantity } = await utilityService.addUtilityStock(
+      req.params.utilityId,
+      req.body.quantity,
+      branchId,
+    );
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Add Stock",
+      entityId: req.params.utilityId,
+      branchId,
+      description: `Added ${addedQuantity} stock to utility "${utility?.name}" (${previousStock} → ${utility?.stock_quantity})`,
+      details: { changes: [{ field: "Stock", from: previousStock, to: utility?.stock_quantity }], addedQuantity },
+    });
+    broadcastRealtime("utilities:changed", { action: "stock-updated", utility });
+    res.json({ success: true, data: utility });
   }),
 ];
 
@@ -53,6 +118,15 @@ export const archiveUtility = [
   param("utilityId").isUUID(),
   asyncHandler(async (req, res) => {
     const data = await utilityService.archiveUtility(req.params.utilityId, req.user?.branchId || null);
+    const archived = await safeLookup(() => utilityService.getUtilityById(req.params.utilityId, data?.branch_id));
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Archive",
+      entityId: req.params.utilityId,
+      branchId: data?.branch_id,
+      description: `Archived utility "${archived?.name || req.params.utilityId}"`,
+      details: { record: snapshot(archived || data, UTILITY_AUDIT_FIELDS) },
+    });
     broadcastRealtime("utilities:changed", { action: "archived", utility: data });
     res.json({ success: true, data });
   }),
@@ -104,6 +178,13 @@ export const downloadUtilitySales = [
       describeExportPeriod(period, startDate, endDate),
       req.user?.name,
     );
+    logAudit(req, {
+      module: "Report Download",
+      action: "Download",
+      branchId: resolveExportBranchId(req),
+      description: `Downloaded Utility Sales PDF (${describeExportPeriod(period, startDate, endDate)}, ${rows.length} rows)`,
+      details: { report: "Utility Sales", format: "PDF", rowCount: rows.length, filters: req.query },
+    });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="RCLPG_Utility_Sales_${period}_${Date.now()}.pdf"`);
     res.send(buffer);
@@ -119,6 +200,14 @@ export const createUtilitySale = [
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
     const data = await utilityService.createUtilitySale(req.body, req.body.branchId || req.user?.branchId || null);
+    logAudit(req, {
+      module: "Utility Sale",
+      action: "Create",
+      entityId: data?.utility_sale_id,
+      branchId: data?.branch_id,
+      description: `Recorded utility sale to ${data?.customer_name || "walk-in customer"}: ${data?.sale_quantity} x ${data?.utility_name || "utility"} — ${peso(data?.total_amount)}`,
+      details: { record: snapshot(data, UTILITY_SALE_AUDIT_FIELDS) },
+    });
     broadcastRealtime("utility_sales:changed", { action: "created", sale: data });
     broadcastRealtime("utilities:changed", { action: "stock-updated", utilityId: data.utility_id });
     res.status(201).json({ success: true, data });
@@ -134,7 +223,16 @@ export const updateUtilitySale = [
   body("customerName").optional().trim(),
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() => utilityService.getUtilitySaleById(req.params.utilitySaleId, null));
     const data = await utilityService.updateUtilitySale(req.params.utilitySaleId, req.body, req.body.branchId || req.user?.branchId || null);
+    logAudit(req, {
+      module: "Utility Sale",
+      action: "Update",
+      entityId: req.params.utilitySaleId,
+      branchId: data?.branch_id,
+      description: `Edited utility sale of ${data?.customer_name || "walk-in customer"}: ${data?.sale_quantity} x ${data?.utility_name || "utility"} — ${peso(data?.total_amount)}`,
+      details: { changes: diffChanges(before, data, UTILITY_SALE_AUDIT_FIELDS) },
+    });
     broadcastRealtime("utility_sales:changed", { action: "updated", sale: data });
     broadcastRealtime("utilities:changed", { action: "stock-updated", utilityId: data.utility_id });
     res.json({ success: true, data });
@@ -144,7 +242,18 @@ export const updateUtilitySale = [
 export const deleteUtilitySale = [
   param("utilitySaleId").isUUID(),
   asyncHandler(async (req, res) => {
+    const before = await safeLookup(() => utilityService.getUtilitySaleById(req.params.utilitySaleId, null));
     const data = await utilityService.deleteUtilitySale(req.params.utilitySaleId, req.user?.branchId || null);
+    logAudit(req, {
+      module: "Utility Sale",
+      action: "Delete",
+      entityId: req.params.utilitySaleId,
+      branchId: before?.branch_id,
+      description: before
+        ? `Deleted utility sale of ${before.customer_name || "walk-in customer"}: ${before.sale_quantity} x ${before.utility_name} — ${peso(before.total_amount)}`
+        : `Deleted utility sale ${req.params.utilitySaleId}`,
+      details: before ? { deletedRecord: snapshot(before, UTILITY_SALE_AUDIT_FIELDS) } : null,
+    });
     broadcastRealtime("utility_sales:changed", { action: "deleted", sale: data });
     broadcastRealtime("utilities:changed", { action: "stock-restored" });
     res.json({ success: true, data });
