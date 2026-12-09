@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import useIsMobile from "../hooks/useIsMobile";
-import ZoomThroughTransition from "./ZoomThroughTransition";
 import "./BranchSelectorMenu.css";
 
 const ALL_BRANCHES_ID = "";
 
-// Branch-switch zoom-through of the chosen card: 24 frames at 30 fps = 0.8 s.
-const ZOOM_FRAMES = 24;
-const ZOOM_MS = (ZOOM_FRAMES / 30) * 1000;
-// Screen wash after the zoom: white -> red, a short hold, then the red fades to reveal the page.
-const WASH_RED = "#f00000";
-const WASH_TO_RED_MS = 600;
-const WASH_HOLD_MS = 150;
-const WASH_REVEAL_MS = 900;
-// Open/close slide of the panel.
-const PANEL_MS = 220;
+// Branch switch: a red circle grows from the picked card until it covers the screen,
+// then the red fades into a dim backdrop and a "You are now in …" modal pops up.
+const CIRCLE_RED = "#dc2626";
+const CIRCLE_GROW_MS = 1400;
+const RED_FADE_MS = 500;
+const REVEAL_MS = 300;
+// Open/close of the panel.
+const PANEL_MS = 320;
+const CARD_STAGGER_MS = 45;
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 const sameId = (a, b) => String(a ?? "") === String(b ?? "");
 
@@ -113,17 +114,24 @@ function BranchCardBody({ item, active }) {
 }
 
 // Panel of branch cards (one per row of the branches table, plus "All Branches").
-// Picking another branch zooms a copy of the card through the screen, washes it
-// white -> red, then fades the red away to reveal the page for the new branch.
+// Picking another branch grows a red circle from the card until it fills the screen,
+// then the selector closes, the red fades to a dim backdrop and a confirmation modal shows.
 export default function BranchSelectorPanel({ open, onClose }) {
   const { isAdministrator, branches, refreshBranches, selectedBranchId, switchBranch } = useAuth();
   const isMobile = useIsMobile();
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
-  const [switching, setSwitching] = useState(null); // { item, rect } of the card zooming through
-  const [wash, setWash] = useState(null); // null | "zoom" | "red" | "reveal"
+  // { item, x, y, phase: "grow" | "modal" | "reveal" } while a branch switch plays.
+  const [transition, setTransition] = useState(null);
   const timersRef = useRef([]);
   const closeBtnRef = useRef(null);
+  const circleRef = useRef(null);
+  const continueBtnRef = useRef(null);
+  // Latest values for callbacks that must not restart the circle animation effect.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const transitionRef = useRef(transition);
+  transitionRef.current = transition;
 
   const activeId = selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : ALL_BRANCHES_ID;
 
@@ -132,6 +140,48 @@ export default function BranchSelectorPanel({ open, onClose }) {
   };
 
   useEffect(() => () => timersRef.current.forEach((id) => window.clearTimeout(id)), []);
+
+  const phase = transition?.phase;
+  const originX = transition?.x;
+  const originY = transition?.y;
+
+  // Grow the red circle from the picked card until it covers every corner of the screen.
+  useEffect(() => {
+    if (phase !== "grow" || !circleRef.current) return undefined;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const radius = Math.ceil(Math.hypot(Math.max(originX, w - originX), Math.max(originY, h - originY))) + 2;
+    const at = `at ${originX}px ${originY}px`;
+    const animation = circleRef.current.animate(
+      [{ clipPath: `circle(0px ${at})` }, { clipPath: `circle(${radius}px ${at})` }],
+      { duration: prefersReducedMotion() ? 1 : CIRCLE_GROW_MS, easing: "cubic-bezier(0.55, 0, 0.35, 1)", fill: "forwards" },
+    );
+    // Once the screen is fully red, close the selector behind it and show the modal.
+    animation.onfinish = () => {
+      setTransition((t) => (t ? { ...t, phase: "modal" } : t));
+      onCloseRef.current();
+    };
+    return () => animation.cancel();
+  }, [phase, originX, originY]);
+
+  const finishTransition = () => {
+    if (phase !== "modal") return;
+    setTransition((t) => (t ? { ...t, phase: "reveal" } : t));
+    later(() => setTransition(null), REVEAL_MS);
+  };
+
+  useEffect(() => {
+    if (phase !== "modal") return undefined;
+    continueBtnRef.current?.focus();
+    const onKey = (event) => {
+      if (event.key === "Escape" || event.key === "Enter") {
+        event.preventDefault();
+        finishTransition();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
 
   // Mount, then slide in on the next frame; slide out before unmounting.
   useEffect(() => {
@@ -150,7 +200,8 @@ export default function BranchSelectorPanel({ open, onClose }) {
     if (!open) return undefined;
     closeBtnRef.current?.focus();
     const onKey = (event) => {
-      if (event.key === "Escape") onClose();
+      // The selector stays open while the circle grows; ignore Escape until it is done.
+      if (event.key === "Escape" && !transitionRef.current) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -174,26 +225,16 @@ export default function BranchSelectorPanel({ open, onClose }) {
   if (!isAdministrator) return null;
 
   const handlePick = (item, event) => {
-    if (switching || wash) return;
+    if (transition) return;
     if (sameId(item.id, activeId)) {
       onClose();
       return;
     }
     const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
-    setSwitching({ item, rect: { left, top, width, height } });
-    setWash("zoom");
-    // Switch right away so the page's data reloads during the zoom.
+    setTransition({ item, x: left + width / 2, y: top + height / 2, phase: "grow" });
+    // Switch right away so the page's data reloads behind the red circle.
+    // The selector stays open until the circle covers the screen.
     switchBranch(item.id);
-    onClose();
-  };
-
-  const handleZoomComplete = () => {
-    setSwitching(null);
-    setWash("red");
-    later(() => {
-      setWash("reveal");
-      later(() => setWash(null), WASH_REVEAL_MS);
-    }, WASH_TO_RED_MS + WASH_HOLD_MS);
   };
 
   return (
@@ -212,10 +253,10 @@ export default function BranchSelectorPanel({ open, onClose }) {
           />
           <div className="pointer-events-none relative mx-auto max-w-7xl px-3 pt-3 sm:px-6 lg:px-8">
             <div
-              className={`pointer-events-auto ml-auto flex max-h-[calc(100vh-7.5rem)] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl transition-all ease-out xl:max-w-6xl ${
-                visible ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
+              className={`pointer-events-auto ml-auto flex max-h-[calc(100vh-7.5rem)] w-full origin-top-right flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl transition-all xl:max-w-6xl ${
+                visible ? "translate-y-0 scale-100 opacity-100" : "-translate-y-4 scale-95 opacity-0"
               }`}
-              style={{ transitionDuration: `${PANEL_MS}ms` }}
+              style={{ transitionDuration: `${PANEL_MS}ms`, transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)" }}
             >
               <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
                 <div>
@@ -235,7 +276,7 @@ export default function BranchSelectorPanel({ open, onClose }) {
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-3 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
-                {items.map((item) => {
+                {items.map((item, index) => {
                   const active = sameId(item.id, activeId);
                   return (
                     <button
@@ -243,7 +284,8 @@ export default function BranchSelectorPanel({ open, onClose }) {
                       type="button"
                       onClick={(event) => handlePick(item, event)}
                       aria-current={active ? "true" : undefined}
-                      className={`min-h-[140px] rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
+                      style={{ animationDelay: `${80 + Math.min(index, 12) * CARD_STAGGER_MS}ms` }}
+                      className={`branch-selector-card-in min-h-[140px] rounded-xl border p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
                         active
                           ? "border-red-300 bg-red-50 ring-1 ring-red-200"
                           : "border-slate-200 bg-white hover:border-red-200"
@@ -259,44 +301,74 @@ export default function BranchSelectorPanel({ open, onClose }) {
         </div>
       )}
 
-      {wash && (
+      {transition && (
         <div
-          className={`fixed inset-0 z-[100] ${wash === "zoom" ? "branch-selector-wash-fade-in" : ""}`}
+          className="fixed inset-0 z-[100]"
           style={{
-            backgroundColor: wash === "red" || wash === "reveal" ? WASH_RED : "#ffffff",
-            opacity: wash === "reveal" ? 0 : 1,
-            transition: `background-color ${WASH_TO_RED_MS}ms ease-in-out, opacity ${WASH_REVEAL_MS}ms ease-out`,
-            animationDuration: `${ZOOM_MS}ms`,
+            opacity: transition.phase === "reveal" ? 0 : 1,
+            transition: `opacity ${REVEAL_MS}ms ease-out`,
+            pointerEvents: transition.phase === "reveal" ? "none" : "auto",
           }}
-          aria-hidden="true"
-        />
-      )}
-
-      {switching && (() => {
-        // The zoom component centers its content; shift the copy onto the original card
-        // and zoom around the card's own center so it grows from where it was picked.
-        const { rect, item } = switching;
-        const dx = rect.left + rect.width / 2 - window.innerWidth / 2;
-        const dy = rect.top + rect.height / 2 - window.innerHeight / 2;
-        return (
-          <div className="pointer-events-none fixed inset-0 z-[120]" role="status" aria-live="polite">
-            <span className="sr-only">Switching to {item.name}</span>
-            <ZoomThroughTransition
-              background="transparent"
-              durationInFrames={ZOOM_FRAMES}
-              transformOrigin={`${rect.width / 2 + dx}px ${rect.height / 2 + dy}px`}
-              onComplete={handleZoomComplete}
-            >
+        >
+          {/* Dim backdrop behind the modal: the page stays half visible through it. */}
+          <div
+            className={`absolute inset-0 ${isMobile ? "bg-slate-950/50" : "bg-slate-950/40 backdrop-blur-[2px]"}`}
+            style={{
+              opacity: transition.phase === "grow" ? 0 : 1,
+              transition: `opacity ${RED_FADE_MS}ms ease-out`,
+            }}
+            aria-hidden="true"
+          />
+          {/* Red circle: grows over the open selector, then fades out once it covers the screen. */}
+          <div
+            ref={circleRef}
+            className="absolute inset-0"
+            style={{
+              backgroundColor: CIRCLE_RED,
+              clipPath: transition.phase === "grow" ? `circle(0px at ${transition.x}px ${transition.y}px)` : "none",
+              opacity: transition.phase === "grow" ? 1 : 0,
+              transition: `opacity ${RED_FADE_MS}ms ease-out`,
+            }}
+            aria-hidden="true"
+          />
+          {transition.phase === "grow" && (
+            <span className="sr-only" role="status" aria-live="polite">
+              Switching to {transition.item.name}
+            </span>
+          )}
+          {transition.phase !== "grow" && (
+            <div className="absolute inset-0 flex items-center justify-center p-4">
               <div
-                className={`overflow-hidden rounded-xl border border-slate-200 bg-white p-4 ${isMobile ? "shadow-lg" : "shadow-2xl"}`}
-                style={{ width: rect.width, height: rect.height, transform: `translate(${dx}px, ${dy}px)` }}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="branch-switch-title"
+                className="branch-selector-modal-pop w-full max-w-sm rounded-xl border border-red-200 bg-white p-6 text-center shadow-2xl"
               >
-                <BranchCardBody item={item} active={false} />
+                <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600">
+                  <BranchIcon className="h-7 w-7" />
+                </span>
+                <p className="mt-4 text-sm font-semibold uppercase tracking-wider text-slate-500">You are now in</p>
+                <h2 id="branch-switch-title" className="mt-1 break-words text-2xl font-black text-slate-900">
+                  {transition.item.name} Branch
+                </h2>
+                {transition.item.location && (
+                  <p className="mt-1 text-xs font-medium text-slate-500">{transition.item.location}</p>
+                )}
+                <button
+                  ref={continueBtnRef}
+                  type="button"
+                  onClick={finishTransition}
+                  className={`mt-6 w-full rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:ring-offset-2 ${
+                    isMobile ? "min-h-[44px]" : ""
+                  }`}
+                >
+                  Continue
+                </button>
               </div>
-            </ZoomThroughTransition>
-          </div>
-        );
-      })()}
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 }
