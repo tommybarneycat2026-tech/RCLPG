@@ -19,6 +19,7 @@ import { getSalesEntrySummary } from "../utils/salesTable";
 import useIsMobile from "../hooks/useIsMobile";
 import ResponsiveDetailModal from "../components/ResponsiveDetailModal";
 import { detailDeleteButtonClass, detailEditButtonClass } from "../components/DetailGrid";
+import { ButtonLabel, PaginationButton } from "../components/ui/ButtonSpinner";
 
 // Utility stock tiers mirror the Utilities Inventory thresholds.
 function utilityHealth(stockQuantity) {
@@ -130,6 +131,7 @@ export default function DashboardPage() {
   const [utilities, setUtilities] = useState([]);
   const [utilitiesLoading, setUtilitiesLoading] = useState(true);
   const [recentUtilitySales, setRecentUtilitySales] = useState([]);
+  const [recentUtilitySalesLoading, setRecentUtilitySalesLoading] = useState(false);
   const [utilitySalesPagination, setUtilitySalesPagination] = useState({ page: 1, totalPages: 1 });
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [utilitySaleModalOpen, setUtilitySaleModalOpen] = useState(false);
@@ -203,6 +205,7 @@ export default function DashboardPage() {
   // Today's utility sales (Manila business date), 10 per page.
   const loadRecentUtilitySales = useCallback(async (page = 1) => {
     try {
+      setRecentUtilitySalesLoading(true);
       const res = await api.getUtilitySales({ page: String(page), limit: "10", date: todayInManila() });
       setRecentUtilitySales(res.data || []);
       setUtilitySalesPagination({
@@ -211,6 +214,8 @@ export default function DashboardPage() {
       });
     } catch (err) {
       showToast("Load Failed", err.message, "error");
+    } finally {
+      setRecentUtilitySalesLoading(false);
     }
   }, [showToast]);
 
@@ -722,25 +727,25 @@ export default function DashboardPage() {
             className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0"
             aria-label="Recent sales pagination"
           >
-            <button
-              type="button"
+            <PaginationButton
+              loading={loading}
               disabled={pagination.page <= 1}
               onClick={() => loadData(pagination.page - 1)}
               className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Previous
-            </button>
+            </PaginationButton>
             <div className="whitespace-nowrap">
               Page {pagination.page} of {pagination.totalPages}
             </div>
-            <button
-              type="button"
+            <PaginationButton
+              loading={loading}
               disabled={pagination.page >= pagination.totalPages}
               onClick={() => loadData(pagination.page + 1)}
               className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Next
-            </button>
+            </PaginationButton>
           </nav>
         )}
       </section>
@@ -836,25 +841,25 @@ export default function DashboardPage() {
             className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0"
             aria-label="Recent utility sales pagination"
           >
-            <button
-              type="button"
+            <PaginationButton
+              loading={recentUtilitySalesLoading}
               disabled={utilitySalesPagination.page <= 1}
               onClick={() => loadRecentUtilitySales(utilitySalesPagination.page - 1)}
               className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Previous
-            </button>
+            </PaginationButton>
             <div className="whitespace-nowrap">
               Page {utilitySalesPagination.page} of {utilitySalesPagination.totalPages}
             </div>
-            <button
-              type="button"
+            <PaginationButton
+              loading={recentUtilitySalesLoading}
               disabled={utilitySalesPagination.page >= utilitySalesPagination.totalPages}
               onClick={() => loadRecentUtilitySales(utilitySalesPagination.page + 1)}
               className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
             >
               Next
-            </button>
+            </PaginationButton>
           </nav>
         )}
       </section>
@@ -910,7 +915,7 @@ export default function DashboardPage() {
                  onClick={confirmDeleteExpense}
                  className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
                >
-                 {deletingExpense ? "Deleting..." : "Confirm Delete"}
+                 <ButtonLabel loading={deletingExpense} loadingText="Deleting...">Confirm Delete</ButtonLabel>
                </button>
              </>
            }

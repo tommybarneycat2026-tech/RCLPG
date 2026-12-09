@@ -4,6 +4,7 @@ import { useToast } from "../context/ToastContext";
 import Modal from "./Modal";
 import { useAuth } from "../context/AuthContext";
 import { modalLabelClass, modalFieldClass, modalDisabledFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass, modalInfoBoxClass, modalLiveTotalClass } from "./formStyles";
+import { ButtonLabel } from "./ui/ButtonSpinner";
 
 export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editingSale = null }) {
   const { isAdministrator, branches, admin } = useAuth();
@@ -80,7 +81,7 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
         <>
           <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>Cancel</button>
           <button type="submit" form="utility-sale-form" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
-            {saving ? "Saving..." : "Save"}
+            <ButtonLabel loading={saving} loadingText="Saving...">Save</ButtonLabel>
           </button>
         </>
       }

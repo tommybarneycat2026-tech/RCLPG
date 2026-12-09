@@ -5,6 +5,7 @@ import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import Modal from "./Modal";
 import { formatDateLocale, todayInManila } from "../utils/dates";
+import { ButtonLabel } from "./ui/ButtonSpinner";
 
 const DEFAULT_CATEGORIES = ["Truck Gas", "Motor Gas", "Foods", "Gas Refill"];
 
@@ -237,7 +238,7 @@ export default function RecordExpenseModal({
                 onClick={commitExpense}
                 className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700"
               >
-                {saving ? "Saving..." : "Confirm"}
+                <ButtonLabel loading={saving} loadingText="Saving...">Confirm</ButtonLabel>
               </button>
             </>
           }

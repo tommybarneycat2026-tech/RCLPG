@@ -7,6 +7,7 @@ import { ModalBodySkeleton } from './ui/skeletons';
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from './formStyles';
 import { formatRoleLabel, isAdministratorRole } from '../utils/roles';
 import { formatDateLocale } from '../utils/dates';
+import { ButtonLabel } from './ui/ButtonSpinner';
 
 // Styled after the Customer Details / Edit Customer modals on the Customer & Sales Log page.
 function DetailItem({ label, value, accent = false }) {
@@ -135,7 +136,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
               disabled={deleting}
               className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
             >
-              {deleting ? 'Deleting...' : 'Delete'}
+              <ButtonLabel loading={deleting} loadingText="Deleting...">Delete</ButtonLabel>
             </button>
           </div>
         </div>
@@ -220,7 +221,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
               Cancel
             </button>
             <button type="submit" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
-              {saving ? 'Saving...' : 'Save Changes'}
+              <ButtonLabel loading={saving} loadingText="Saving...">Save Changes</ButtonLabel>
             </button>
           </div>
         </form>

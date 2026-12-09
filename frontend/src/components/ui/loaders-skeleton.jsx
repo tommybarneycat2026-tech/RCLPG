@@ -20,7 +20,7 @@ export function LoaderSkeleton({
 
   return (
     <div
-      className={cn("relative shrink-0 overflow-hidden bg-zinc-200 dark:bg-zinc-800", className)}
+      className={cn("relative shrink-0 overflow-hidden bg-zinc-200", className)}
       style={{
         width,
         height,

@@ -13,6 +13,7 @@ import useIsMobile from '../hooks/useIsMobile';
 import { isAdministratorRole } from '../utils/roles';
 import { formatRoleLabel } from '../utils/roles';
 import { subscribeRealtime } from '../utils/realtime';
+import { ButtonLabel } from '../components/ui/ButtonSpinner';
 
 const STAFF_PAGE_SIZE = 10;
 
@@ -300,7 +301,7 @@ export default function AdminProfilePage() {
                 disabled={saving}
                 className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl text-sm font-bold text-white bg-green-600 hover:bg-green-700 disabled:opacity-50"
               >
-                {saving ? 'Saving…' : 'Save Profile'}
+                <ButtonLabel loading={saving} loadingText="Saving…">Save Profile</ButtonLabel>
               </button>
             </div>
           )}

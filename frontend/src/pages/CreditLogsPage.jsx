@@ -10,6 +10,7 @@ import { subscribeRealtime } from '../utils/realtime';
 import useDebounce from '../hooks/useDebounce';
 import useIsMobile from '../hooks/useIsMobile';
 import { formatDateISO, formatDateTimeLocale, parseBusinessDate } from '../utils/dates';
+import { ButtonLabel } from '../components/ui/ButtonSpinner';
 
 function CreditStatusBadge({ status }) {
   const isPaid = status === 'Paid';
@@ -184,7 +185,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
             <>
               <button type="button" onClick={() => setConfirmSettlement(null)} className="px-4 py-2 rounded-xl bg-slate-100 text-sm font-bold">Cancel</button>
               <button type="button" disabled={saving} onClick={commitSettlement} className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold">
-                {saving ? 'Processing...' : 'Confirm Payment'}
+                <ButtonLabel loading={saving} loadingText="Processing...">Confirm Payment</ButtonLabel>
               </button>
             </>
           }

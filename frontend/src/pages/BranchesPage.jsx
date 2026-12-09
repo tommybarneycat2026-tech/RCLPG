@@ -10,6 +10,7 @@ import { ListSkeleton, TableRowsSkeleton } from '../components/ui/skeletons';
 const BRANCHES_PAGE_SIZE = 10;
 import { formatDateLocale } from '../utils/dates';
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from '../components/formStyles';
+import { ButtonLabel } from '../components/ui/ButtonSpinner';
 
 function DetailItem({ label, value, accent = false }) {
   return (
@@ -332,7 +333,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
               Cancel
             </button>
             <button type="submit" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
-              {saving ? 'Saving...' : 'Save Changes'}
+              <ButtonLabel loading={saving} loadingText="Saving...">Save Changes</ButtonLabel>
             </button>
           </div>
         </form>
@@ -364,7 +365,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
                 statusTarget?.status === 'active' ? 'bg-yellow-400 hover:bg-yellow-500' : 'bg-blue-600 hover:bg-blue-700'
               }`}
             >
-              {saving ? 'Saving...' : statusTarget?.status === 'active' ? 'Deactivate' : 'Activate'}
+              <ButtonLabel loading={saving} loadingText="Saving...">{statusTarget?.status === 'active' ? 'Deactivate' : 'Activate'}</ButtonLabel>
             </button>
           </div>
         </div>
@@ -390,7 +391,7 @@ export default function BranchesPage({ embedded = false, refreshKey = 0, onChang
               disabled={saving}
               className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
             >
-              {saving ? 'Adding…' : 'Add Branch'}
+              <ButtonLabel loading={saving} loadingText="Adding…">Add Branch</ButtonLabel>
             </button>
           </>
         }

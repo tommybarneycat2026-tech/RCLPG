@@ -10,6 +10,7 @@ import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
 import { formatDateLocale, parseBusinessDate } from "../utils/dates";
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass, modalDisabledFieldClass } from "./formStyles";
+import { ButtonLabel } from "./ui/ButtonSpinner";
 
 const emptyForm = { name: "", originalPrice: "", retailPrice: "", stockQuantity: "0", branchId: "" };
 
@@ -388,7 +389,7 @@ export default function UtilitiesInventory() {
       </section>
 
       {modalOpen && <Modal title={editing ? "Edit Utility" : "Add Utility"} onClose={() => setModalOpen(false)} size="compact" compact footer={<><button type="button" onClick={() => setModalOpen(false)} className={modalSecondaryButtonClass}>Cancel</button><button type="submit" form="utility-form" disabled={saving} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
-              {saving ? "Saving..." : "Save"}
+              <ButtonLabel loading={saving} loadingText="Saving...">Save</ButtonLabel>
             </button></>}>
         <form id="utility-form" onSubmit={save} className="space-y-3">
           <div>
@@ -428,7 +429,7 @@ export default function UtilitiesInventory() {
         </form>
       </Modal>}
 
-      {deleteTarget && <Modal title="Archive Utility" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" disabled={saving} onClick={archive} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">{saving ? "Deleting..." : "Delete"}</button></>}><p className="text-sm text-slate-600">Archive <strong>{deleteTarget.name}</strong> for this branch?</p></Modal>}
+      {deleteTarget && <Modal title="Archive Utility" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" disabled={saving} onClick={archive} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"><ButtonLabel loading={saving} loadingText="Deleting...">Delete</ButtonLabel></button></>}><p className="text-sm text-slate-600">Archive <strong>{deleteTarget.name}</strong> for this branch?</p></Modal>}
       {mobileDetail && <InventoryDetailModal title={mobileDetail.title} onClose={() => setMobileDetail(null)} details={mobileDetail.details} onDelete={mobileDetail.onDelete} onEdit={mobileDetail.onEdit} />}
     </div>
   );

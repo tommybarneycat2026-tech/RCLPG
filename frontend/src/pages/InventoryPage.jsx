@@ -12,6 +12,7 @@ import UtilitiesInventory from "../components/UtilitiesInventory";
 import useIsMobile from "../hooks/useIsMobile";
 import { useSearchParams } from "react-router-dom";
 import { formatDateLocale, parseBusinessDate } from "../utils/dates";
+import { ButtonLabel } from "../components/ui/ButtonSpinner";
 
 const WEIGHTS = [2.7, 5, 11, 22, 50];
 const STATUSES = ["Filled Tank", "Empty Cylinder"];
@@ -590,7 +591,7 @@ export default function InventoryPage() {
                 disabled={saving}
                 className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
               >
-                {saving ? "Saving..." : "Save Product Record"}
+                <ButtonLabel loading={saving} loadingText="Saving...">Save Product Record</ButtonLabel>
               </button>
             </>
           }
@@ -774,9 +775,9 @@ export default function InventoryPage() {
                 type="button"
                 disabled={saving}
                 onClick={handleUpdate}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold"
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold disabled:opacity-60"
               >
-                Save Changes
+                <ButtonLabel loading={saving} loadingText="Saving...">Save Changes</ButtonLabel>
               </button>
             </>
           }
@@ -930,7 +931,7 @@ export default function InventoryPage() {
                 onClick={confirmArchive}
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold"
               >
-                {saving ? "Archiving..." : "Confirm Archive"}
+                <ButtonLabel loading={saving} loadingText="Archiving...">Confirm Archive</ButtonLabel>
               </button>
             </>
           }
@@ -984,9 +985,9 @@ export default function InventoryPage() {
                 type="button"
                 disabled={saving}
                 onClick={confirmDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
+                className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold disabled:opacity-60"
               >
-                Confirm Delete
+                <ButtonLabel loading={saving} loadingText="Deleting...">Confirm Delete</ButtonLabel>
               </button>
             </>
           }

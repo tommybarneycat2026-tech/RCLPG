@@ -3,6 +3,7 @@ import { api, formatCurrency } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { PageSkeleton } from "./ui/skeletons";
+import { ButtonLabel, PaginationButton } from "./ui/ButtonSpinner";
 import Modal from "./Modal";
 import ResponsiveDetailModal from "./ResponsiveDetailModal";
 import RecordUtilitySaleModal from "./RecordUtilitySaleModal";
@@ -26,6 +27,7 @@ export default function UtilitySalesView() {
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [editingSale, setEditingSale] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(null);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
@@ -73,12 +75,15 @@ export default function UtilitySalesView() {
   const deleteSale = async () => {
     if (!deleteTarget) return;
     try {
+      setDeleting(true);
       await api.deleteUtilitySale(deleteTarget.utility_sale_id);
       showToast("Utility Sale Deleted", "Sale deleted and stock restored.");
       setDeleteTarget(null);
       await loadData();
     } catch (err) {
       showToast("Delete Failed", err.message, "error");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -156,10 +161,10 @@ export default function UtilitySalesView() {
         </table></div>
       )}
 
-      {pagination.totalPages > 1 && <div className={`-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-6 !mt-0`}><button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</button><span>Page {page} of {pagination.totalPages}</span><button type="button" disabled={page >= pagination.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</button></div>}
+      {pagination.totalPages > 1 && <div className={`-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-6 !mt-0`}><PaginationButton loading={loading} disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Previous</PaginationButton><span>Page {page} of {pagination.totalPages}</span><PaginationButton loading={loading} disabled={page >= pagination.totalPages} onClick={() => setPage((p) => p + 1)} className="rounded-xl border px-3 py-2 disabled:opacity-50">Next</PaginationButton></div>}
 
       {saleModalOpen && <RecordUtilitySaleModal open={saleModalOpen} editingSale={editingSale} onClose={() => { setSaleModalOpen(false); setEditingSale(null); }} onSuccess={loadData} />}
-      {deleteTarget && <Modal title="Delete Utility Sale" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" onClick={deleteSale} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white">Confirm Delete</button></>}><p className="text-sm text-slate-600">Delete this utility sale and restore <strong>{deleteTarget.sale_quantity}</strong> stock?</p></Modal>}
+      {deleteTarget && <Modal title="Delete Utility Sale" onClose={() => setDeleteTarget(null)} footer={<><button type="button" onClick={() => setDeleteTarget(null)} className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-bold">Cancel</button><button type="button" onClick={deleteSale} disabled={deleting} className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"><ButtonLabel loading={deleting} loadingText="Deleting...">Confirm Delete</ButtonLabel></button></>}><p className="text-sm text-slate-600">Delete this utility sale and restore <strong>{deleteTarget.sale_quantity}</strong> stock?</p></Modal>}
       {downloadModalOpen && (
         <DownloadPeriodModal
           open={downloadModalOpen}

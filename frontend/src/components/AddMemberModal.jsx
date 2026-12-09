@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from './Modal';
 import { api } from '../api/client';
+import { ButtonLabel } from './ui/ButtonSpinner';
 
 export default function AddMemberModal({ onClose, onCreated }) {
   const [form, setForm] = useState({
@@ -83,7 +84,7 @@ export default function AddMemberModal({ onClose, onCreated }) {
             className="px-4 py-2 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50"
           >
             
-            {loading ? 'Creating…' : 'Create Member'}
+            <ButtonLabel loading={loading} loadingText="Creating…">Create Member</ButtonLabel>
           </button>
         </>
       }

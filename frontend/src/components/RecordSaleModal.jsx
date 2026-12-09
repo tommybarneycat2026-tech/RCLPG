@@ -6,6 +6,7 @@ import { subscribeRealtime } from "../utils/realtime";
 import Modal from "./Modal";
 import SaleForm from "./SaleForm";
 import { ModalBodySkeleton } from "./ui/skeletons";
+import { ButtonLabel } from "./ui/ButtonSpinner";
 
 function productLabel(product) {
   const statusShort = product.status === "Filled Tank" ? "Filled" : "Empty";
@@ -172,7 +173,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
                 onClick={commitSale}
                 className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold"
               >
-                {saving ? "Saving..." : "Confirm & Save"}
+                <ButtonLabel loading={saving} loadingText="Saving...">Confirm &amp; Save</ButtonLabel>
               </button>
             </>
           }

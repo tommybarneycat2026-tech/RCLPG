@@ -6,6 +6,7 @@ import { subscribeRealtime } from "../utils/realtime";
 import useIsMobile from "../hooks/useIsMobile";
 import Collapsible, { COLLAPSE_ICON_CLASS } from "./Collapsible";
 import { CardGridSkeleton, ListSkeleton, TableRowsSkeleton } from "./ui/skeletons";
+import { PaginationButton } from "./ui/ButtonSpinner";
 
 export default function CustomerPurchaseInsights({
   showBranchColumn = false,
@@ -501,25 +502,25 @@ export default function CustomerPurchaseInsights({
             )
           )}
 
-          {!loading && !error && pagination.totalPages > 1 && (
+          {!error && pagination.totalPages > 1 && (
             <div className="flex items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:px-5">
-              <button
-                type="button"
+              <PaginationButton
+                loading={loading}
                 onClick={() => setAlertPage((prev) => Math.max(prev - 1, 1))}
                 disabled={pagination.page <= 1}
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Previous
-              </button>
+              </PaginationButton>
               <div>Page {pagination.page} of {pagination.totalPages}</div>
-              <button
-                type="button"
+              <PaginationButton
+                loading={loading}
                 onClick={() => setAlertPage((prev) => Math.min(prev + 1, pagination.totalPages))}
                 disabled={pagination.page >= pagination.totalPages}
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Next
-              </button>
+              </PaginationButton>
             </div>
           )}
         </Collapsible>

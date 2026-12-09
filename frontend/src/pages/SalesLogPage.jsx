@@ -5,6 +5,7 @@ import { formatDateISO, formatDateLocale, manilaDaysAgo, parseBusinessDate, toda
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import { PageSkeleton } from "../components/ui/skeletons";
+import { ButtonLabel, PaginationButton } from "../components/ui/ButtonSpinner";
 import SaleForm from "../components/SaleForm";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
@@ -69,6 +70,7 @@ export default function SalesLogPage() {
   const expenseSearchFilter = useDebounce(expenseSearchInput, 300);
   const [expensePage, setExpensePage] = useState(1);
   const [expensePagination, setExpensePagination] = useState({ page: 1, totalPages: 1 });
+  const [expensesLoading, setExpensesLoading] = useState(false);
   const [expenseDownloadOpen, setExpenseDownloadOpen] = useState(false);
   const [customerDownloadOpen, setCustomerDownloadOpen] = useState(false);
   const [sortConfig, setSortConfig] = useState({ field: "log_date", direction: "desc" });
@@ -252,6 +254,7 @@ export default function SalesLogPage() {
 
   const loadExpenses = useCallback(async () => {
     try {
+      setExpensesLoading(true);
       const expenseParams = {
         limit: String(pageSize),
         page: String(expensePage),
@@ -270,6 +273,8 @@ export default function SalesLogPage() {
       setExpensePagination(expensesRes.pagination || { page: expensePage, totalPages: 1 });
     } catch (err) {
       showToast("Expenses Load Failed", err.message, "error");
+    } finally {
+      setExpensesLoading(false);
     }
   }, [expenseEndDate, expenseSingleDate, expenseFilter, expensePage, expenseStartDate, expenseBranchFilter, expenseCategoryFilter, showToast]);
 
@@ -1013,25 +1018,25 @@ export default function SalesLogPage() {
 
                 {totalPages > 1 && (
                   <div className="-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 !mt-0">
-                    <button
-                      type="button"
+                    <PaginationButton
+                      loading={loading}
                       onClick={() => setPage((prev) => Math.max(prev - 1, 1))}
                       disabled={page <= 1}
                       className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                     >
                       Previous
-                    </button>
+                    </PaginationButton>
                     <div className="whitespace-nowrap">
                       Page {page} of {totalPages}
                     </div>
-                    <button
-                      type="button"
+                    <PaginationButton
+                      loading={loading}
                       onClick={() => setPage((prev) => Math.min(prev + 1, totalPages))}
                       disabled={page >= totalPages}
                       className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-slate-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
                     >
                       Next
-                    </button>
+                    </PaginationButton>
                   </div>
                 )}
               </>
@@ -1242,23 +1247,23 @@ export default function SalesLogPage() {
 
             {expensePagination.totalPages > 1 && (
               <div className={`-mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-xl flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 sm:gap-3 sm:px-6 !mt-0`}>
-                <button
-                  type="button"
+                <PaginationButton
+                  loading={expensesLoading}
                   onClick={() => setExpensePage((prev) => Math.max(prev - 1, 1))}
                   disabled={expensePage <= 1}
                   className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
                 >
                   Previous
-                </button>
+                </PaginationButton>
                 <div className="whitespace-nowrap">Page {expensePagination.page} of {expensePagination.totalPages}</div>
-                <button
-                  type="button"
+                <PaginationButton
+                  loading={expensesLoading}
                   onClick={() => setExpensePage((prev) => Math.min(prev + 1, expensePagination.totalPages))}
                   disabled={expensePage >= expensePagination.totalPages}
                   className="whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-2 disabled:opacity-50 sm:px-3"
                 >
                   Next
-                </button>
+                </PaginationButton>
               </div>
             )}
           </section>
@@ -1808,7 +1813,7 @@ export default function SalesLogPage() {
               disabled={saving}
               className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
             >
-              {saving ? "Saving..." : "Add Customer"}
+              <ButtonLabel loading={saving} loadingText="Saving...">Add Customer</ButtonLabel>
             </button>
           </div>
         </form>
@@ -1887,7 +1892,7 @@ export default function SalesLogPage() {
             disabled={saving}
             className={modalSuccessButtonClass}
           >
-            {saving ? "Saving..." : "Save Changes"}
+            <ButtonLabel loading={saving} loadingText="Saving...">Save Changes</ButtonLabel>
           </button>
         </div>
       </Modal>
@@ -1916,7 +1921,7 @@ export default function SalesLogPage() {
               disabled={saving}
               className="rounded-xl bg-yellow-400 px-4 py-2 text-sm font-semibold text-white hover:bg-yellow-500 disabled:opacity-50"
             >
-              {saving ? "Archiving..." : "Archive"}
+              <ButtonLabel loading={saving} loadingText="Archiving...">Archive</ButtonLabel>
             </button>
           </div>
         </div>
@@ -1959,9 +1964,10 @@ export default function SalesLogPage() {
                 : expenseDeleteTarget ? confirmExpenseDelete
                 : undefined
               }
-              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+              disabled={saving}
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
             >
-              Confirm Delete
+              <ButtonLabel loading={saving} loadingText="Deleting...">Confirm Delete</ButtonLabel>
             </button>
           </div>
         </div>
@@ -2113,7 +2119,7 @@ export default function SalesLogPage() {
               disabled={paymentAmount === "" || saving}
               className={detailEditButtonClass}
             >
-              {saving ? "Saving..." : "Save Override"}
+              <ButtonLabel loading={saving} loadingText="Saving...">Save Override</ButtonLabel>
             </button>
           </div>
         </div>
@@ -2152,7 +2158,7 @@ export default function SalesLogPage() {
                 is_purchased_tank: Boolean(overrideSale.is_purchased_tank),
                 emptyTankProductId: overrideSale.empty_tank_product_id || "",
               }}
-              submitLabel={saving ? "Saving..." : "Commit Entry Correction"}
+              submitLabel={<ButtonLabel loading={saving} loadingText="Saving...">Commit Entry Correction</ButtonLabel>}
               onSubmit={handleOverride}
             />
           </div>
