@@ -32,8 +32,8 @@ function ProfileIcon() {
 }
 
 export default function Layout({ children }) {
-  const { logout, admin, isAdministrator, branches, selectedBranchId, switchBranch } = useAuth();
-  const activeBranchId = isAdministrator
+  const { logout, admin, isAdministrator, canSwitchBranch, branches, selectedBranchId, switchBranch } = useAuth();
+  const activeBranchId = canSwitchBranch
     ? (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : admin?.branchId)
     : admin?.branchId;
   const currentBranch = branches.find((branch) => branch.branch_id === activeBranchId);
@@ -85,7 +85,7 @@ export default function Layout({ children }) {
             </nav>
 
             <div className="hidden xl:flex items-center justify-end gap-2 justify-self-end">
-              {isAdministrator && (
+              {canSwitchBranch && (
                 <BranchSelectorButton
                   open={branchMenuOpen}
                   onClick={() => setBranchMenuOpen((current) => !current)}
@@ -166,7 +166,7 @@ export default function Layout({ children }) {
               </button>
             </div>
             <nav className="flex-1 space-y-2 overflow-y-auto px-4 py-4" aria-label="Mobile Navigation">
-              {isAdministrator && (
+              {canSwitchBranch && (
                 <div className="pb-2">
                   <BranchSelectorButton
                     fullWidth

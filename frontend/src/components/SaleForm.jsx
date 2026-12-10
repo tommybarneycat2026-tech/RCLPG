@@ -427,7 +427,11 @@ export default function SaleForm({
       return;
     }
     if (!branchId) {
-      showToast("Validation Error", "Please select a branch.", "error");
+      showToast(
+        "Validation Error",
+        branches.length ? "Please select a branch." : "Choose a specific branch from the branch switcher first.",
+        "error",
+      );
       return;
     }
 

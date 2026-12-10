@@ -164,7 +164,7 @@ export default function AdminProfilePage() {
   const pagedUsers = users.slice((usersPage - 1) * STAFF_PAGE_SIZE, usersPage * STAFF_PAGE_SIZE);
 
   const getUserBranchLabel = (user) =>
-    user.branchName || (isAdministratorRole(user.role) ? 'All Branches' : '—');
+    user.branchName || 'All Branches';
 
   const logoutButton = (
     <div className="mt-3 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:justify-end gap-2">

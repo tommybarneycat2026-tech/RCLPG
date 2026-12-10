@@ -17,7 +17,7 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       <div
-        className="fixed top-28 right-4 z-50 space-y-2 pointer-events-none max-w-sm w-full"
+        className="fixed top-28 left-4 right-4 z-50 space-y-2 pointer-events-none sm:left-auto sm:w-full sm:max-w-sm"
         aria-live="polite"
         aria-atomic="true"
       >
@@ -31,9 +31,9 @@ export function ToastProvider({ children }) {
             }`}
             role="status"
           >
-            <div className="flex-1">
-              <h3 className="text-xs font-bold text-slate-900">{toast.title}</h3>
-              <p className="text-[11px] text-slate-500 mt-0.5">{toast.message}</p>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-xs font-bold text-slate-900 break-words">{toast.title}</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5 break-words">{toast.message}</p>
             </div>
           </div>
         ))}

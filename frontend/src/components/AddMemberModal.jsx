@@ -3,6 +3,8 @@ import Modal from './Modal';
 import { api } from '../api/client';
 import { ButtonLabel } from './ui/ButtonSpinner';
 
+const ALL_BRANCHES = 'all';
+
 export default function AddMemberModal({ onClose, onCreated }) {
   const [form, setForm] = useState({
     name: '',
@@ -36,6 +38,7 @@ export default function AddMemberModal({ onClose, onCreated }) {
     if (!form.role) return 'Role is required.';
     if (!form.password) return 'Password is required.';
     if (form.password !== form.confirmPassword) return 'Passwords do not match.';
+    if (!form.branchId) return 'Please select a branch, or choose All Branches.';
     return null;
   };
 
@@ -52,7 +55,8 @@ export default function AddMemberModal({ onClose, onCreated }) {
         phoneNumber: form.phoneNumber.trim() || null,
         role: form.role,
         password: form.password,
-        branchId: form.branchId || null,
+        // "All Branches" is stored as no assigned branch.
+        branchId: form.branchId && form.branchId !== ALL_BRANCHES ? form.branchId : null,
       };
       await api.createUser(payload);
       onCreated?.();
@@ -173,6 +177,7 @@ export default function AddMemberModal({ onClose, onCreated }) {
             aria-label="Branch"
           >
             <option value="">Select branch</option>
+            <option value={ALL_BRANCHES}>All Branches</option>
             {branches.map((branch) => (
               <option key={branch.branch_id} value={branch.branch_id}>
                 {branch.name}

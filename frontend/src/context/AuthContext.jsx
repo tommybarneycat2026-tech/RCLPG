@@ -99,8 +99,14 @@ export function AuthProvider({ children }) {
 
   // Re-reads the branch list from the database so every branch card (and the
   // branch switcher folder) matches the current number of branches.
+  const isAdministrator = isAdministratorRole(admin?.role);
+  // Staff with no assigned branch are "All Branches" staff: like administrators,
+  // they pick their working branch with the branch switcher.
+  const hasAllBranchAccess = Boolean(admin) && !isAdministrator && !admin?.branchId;
+  const canSwitchBranch = isAdministrator || hasAllBranchAccess;
+
   const refreshBranches = useCallback(async () => {
-    if (!isAdministratorRole(admin?.role) || !getToken()) return [];
+    if (!canSwitchBranch || !getToken()) return [];
     try {
       const r = await api.getBranches();
       const next = r.data || [];
@@ -109,13 +115,13 @@ export function AuthProvider({ children }) {
     } catch {
       return null;
     }
-  }, [admin?.role]);
+  }, [canSwitchBranch]);
 
   useEffect(() => {
-    if (isAdministratorRole(admin?.role) && getToken()) {
+    if (canSwitchBranch && getToken()) {
       api.getBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]));
     }
-  }, [admin?.role]);
+  }, [canSwitchBranch]);
 
   const switchBranch = (branchId) => {
     const next = branchId || '';
@@ -129,7 +135,13 @@ export function AuthProvider({ children }) {
       admin,
       loading,
       isAuthenticated: Boolean(admin) && !isSessionExpired(),
-      isAdministrator: isAdministratorRole(admin?.role),
+      isAdministrator,
+      hasAllBranchAccess,
+      canSwitchBranch,
+      // Branch a staff member is working in: their assigned branch, or the
+      // branch selected in the switcher for "All Branches" staff ('' = all).
+      staffBranchId: admin?.branchId
+        || (hasAllBranchAccess && selectedBranchId && selectedBranchId !== 'all' ? selectedBranchId : ''),
       login: async (username, password) => {
         const result = await api.login(username, password);
         saveSession(result);
@@ -143,7 +155,7 @@ export function AuthProvider({ children }) {
       selectedBranchId,
       switchBranch,
     }),
-    [admin, loading, branches, refreshBranches, selectedBranchId]
+    [admin, loading, branches, refreshBranches, selectedBranchId, isAdministrator, hasAllBranchAccess, canSwitchBranch]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

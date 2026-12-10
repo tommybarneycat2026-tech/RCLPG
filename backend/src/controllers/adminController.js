@@ -53,7 +53,7 @@ export const listUsers = [
 ];
 
 export const getUser = [
-  param('adminId').isUUID().withMessage('Invalid user ID'),
+  param('adminId').isUUID().withMessage('This user could not be found. Please refresh and try again.'),
   asyncHandler(async (req, res) => {
     const user = await adminService.findAdminById(req.params.adminId);
     if (!user) {
@@ -69,7 +69,7 @@ export const updateOwnProfile = [
   emailValidation,
   body('phoneNumber').optional().isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Please select a valid branch'),
   asyncHandler(async (req, res) => {
     const before = await loadStaff(req.admin.adminId);
     const updated = await adminService.updateOwnProfile(req.admin.adminId, req.admin.role, {
@@ -95,13 +95,13 @@ export const updateOwnProfile = [
 ];
 
 export const updateUser = [
-  param('adminId').isUUID().withMessage('Invalid user ID'),
+  param('adminId').isUUID().withMessage('This user could not be found. Please refresh and try again.'),
   body('name').optional().trim().notEmpty().withMessage('Full name cannot be empty'),
   usernameValidation,
   emailValidation,
   body('phoneNumber').optional().isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Please select a valid branch'),
   asyncHandler(async (req, res) => {
     const before = await loadStaff(req.params.adminId);
     const updated = await adminService.updateAdminById(req.params.adminId, {
@@ -127,7 +127,7 @@ export const updateUser = [
 ];
 
 export const archiveUser = [
-  param('adminId').isUUID().withMessage('Invalid user ID'),
+  param('adminId').isUUID().withMessage('This user could not be found. Please refresh and try again.'),
   asyncHandler(async (req, res) => {
     const updated = await adminService.archiveAdmin(req.params.adminId, req.admin.adminId);
     logAudit(req, {
@@ -144,7 +144,7 @@ export const archiveUser = [
 ];
 
 export const deleteUser = [
-  param('adminId').isUUID().withMessage('Invalid user ID'),
+  param('adminId').isUUID().withMessage('This user could not be found. Please refresh and try again.'),
   asyncHandler(async (req, res) => {
     const before = await loadStaff(req.params.adminId);
     const deleted = await adminService.deleteAdmin(req.params.adminId, req.admin.adminId);
@@ -168,7 +168,7 @@ export const createUser = [
   body('email').trim().isEmail().withMessage('A valid email address is required').normalizeEmail(),
   body('role').trim().notEmpty().withMessage('Role is required'),
   body('password').isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
-  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Invalid branch'),
+  body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Please select a valid branch'),
   asyncHandler(async (req, res) => {
     const created = await adminService.createAdmin({
       name: req.body.name,

@@ -37,7 +37,7 @@ export async function listUtilities({ search = "", branchId = null, includeArchi
 
 export async function createUtility({ utilityId = null, name = "", stockQuantity, originalPrice, retailPrice }, branchId) {
   if (!branchId) throw new AppError("Select a specific branch before adding a utility", 400);
-  if (!Number.isInteger(Number(stockQuantity)) || Number(stockQuantity) < 0) throw new AppError("Stock must be a whole number >= 0", 400);
+  if (!Number.isInteger(Number(stockQuantity)) || Number(stockQuantity) < 0) throw new AppError("Stock must be a whole number of 0 or more", 400);
   if (Number(originalPrice) < 0 || Number(retailPrice) < 0) throw new AppError("Prices cannot be negative", 400);
 
   const client = await pool.connect();
@@ -124,7 +124,7 @@ export async function addUtilityStock(utilityId, quantity, branchId) {
 
 export async function updateUtility(utilityId, payload, branchId) {
   if (!branchId) throw new AppError("Select a specific branch", 400);
-  if (payload.stockQuantity !== undefined && (!Number.isInteger(Number(payload.stockQuantity)) || Number(payload.stockQuantity) < 0)) throw new AppError("Stock must be a whole number >= 0", 400);
+  if (payload.stockQuantity !== undefined && (!Number.isInteger(Number(payload.stockQuantity)) || Number(payload.stockQuantity) < 0)) throw new AppError("Stock must be a whole number of 0 or more", 400);
   if (payload.originalPrice !== undefined && Number(payload.originalPrice) < 0) throw new AppError("Original price cannot be negative", 400);
   if (payload.retailPrice !== undefined && Number(payload.retailPrice) < 0) throw new AppError("Retail price cannot be negative", 400);
 

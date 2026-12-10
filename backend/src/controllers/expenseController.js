@@ -48,8 +48,8 @@ export const createExpense = [
   body("amount")
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
-  body("date").optional().isISO8601().withMessage("Invalid date format"),
-  body("branchId").optional().isUUID().withMessage("Invalid branch id"),
+  body("date").optional().isISO8601().withMessage("Please enter a valid date"),
+  body("branchId").optional().isUUID().withMessage("Please select a valid branch"),
   asyncHandler(async (req, res) => {
     const expense = await expenseService.createExpense({
       expenses: req.body.expenses,
@@ -73,7 +73,7 @@ export const createExpense = [
 ];
 
 export const updateExpense = [
-  param("expensesId").isInt().withMessage("Invalid expense id"),
+  param("expensesId").isInt().withMessage("This expense could not be found. Please refresh and try again."),
   body("expenses")
     .optional()
     .trim()
@@ -83,8 +83,8 @@ export const updateExpense = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
-  body("date").optional().isISO8601().withMessage("Invalid date format"),
-  body("branchId").optional().isUUID().withMessage("Invalid branch id"),
+  body("date").optional().isISO8601().withMessage("Please enter a valid date"),
+  body("branchId").optional().isUUID().withMessage("Please select a valid branch"),
   asyncHandler(async (req, res) => {
     const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.updateExpense(req.params.expensesId, {
@@ -109,7 +109,7 @@ export const updateExpense = [
 ];
 
 export const deleteExpense = [
-  param("expensesId").isInt().withMessage("Invalid expense id"),
+  param("expensesId").isInt().withMessage("This expense could not be found. Please refresh and try again."),
   asyncHandler(async (req, res) => {
     const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.deleteExpense(req.params.expensesId);

@@ -20,7 +20,7 @@ router.get('/municipalities', async (req, res, next) => {
   try {
     const provinceCode = req.query.province_code;
     if (!provinceCode) {
-      return res.status(400).json({ success: false, message: 'province_code is required' });
+      return res.status(400).json({ success: false, message: 'Please select a province first' });
     }
     const result = await query(
       `SELECT code, name FROM municipalities
@@ -38,7 +38,7 @@ router.get('/barangays', async (req, res, next) => {
   try {
     const municipalityCode = req.query.municipality_code;
     if (!municipalityCode) {
-      return res.status(400).json({ success: false, message: 'municipality_code is required' });
+      return res.status(400).json({ success: false, message: 'Please select a city / municipality first' });
     }
     const result = await query(
       `SELECT code, name, sub_municipality FROM barangays

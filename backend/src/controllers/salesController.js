@@ -61,7 +61,7 @@ export const createSale = [
   body("initialPayment")
     .optional()
     .isFloat({ min: 0 })
-    .withMessage("Initial payment must be non-negative"),
+    .withMessage("Initial payment cannot be negative"),
   // Only required when the selected product is a Filled Tank (exchange
   // sale). Empty Cylinder products are sold directly with no trade-in, so
   // this is validated conditionally inside salesService instead.

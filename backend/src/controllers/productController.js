@@ -59,7 +59,7 @@ export const createProduct = [
     .custom((value) => value !== "" && value !== null && PRODUCT_WEIGHT_CLASSES.includes(Number(value)))
     .withMessage("Invalid weight class"),
   body("status").isIn(PRODUCT_STATUSES).withMessage("Invalid status"),
-  body("isTradeable").optional().isBoolean().withMessage("Tradeable must be true or false"),
+  body("isTradeable").optional().isBoolean().withMessage("Please choose whether the product is tradeable"),
   body("stockQuantity")
     .isInt({ min: 0 })
     .withMessage("Stock must be 0 or greater"),

@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import Modal from './Modal';
 import { ModalBodySkeleton } from './ui/skeletons';
 import { modalLabelClass, modalFieldClass, modalSecondaryButtonClass, modalSuccessButtonClass } from './formStyles';
-import { formatRoleLabel, isAdministratorRole } from '../utils/roles';
+import { formatRoleLabel } from '../utils/roles';
 import { formatDateLocale } from '../utils/dates';
 import { ButtonLabel } from './ui/ButtonSpinner';
 
@@ -116,7 +116,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
 
   const isSelf = currentAdmin?.adminId === userId;
   const isArchived = user?.status === 'Archived';
-  const branchLabel = branchName || (isAdministratorRole(user?.role) ? 'All Branches' : '');
+  const branchLabel = branchName || 'All Branches';
 
   if (confirmDelete) {
     return (

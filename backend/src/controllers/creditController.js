@@ -69,7 +69,7 @@ export const createPayment = [
 export const updateCreditPayment = [
   param('creditId').isUUID(),
   body('amount').isFloat({ min: 0.01 }).withMessage('Payment amount must be greater than zero'),
-  body('date').optional({ values: 'falsy' }).isISO8601().withMessage('Invalid date format'),
+  body('date').optional({ values: 'falsy' }).isISO8601().withMessage('Please enter a valid date'),
   asyncHandler(async (req, res) => {
     const before = await safeLookup(() => creditService.getPaymentRecordById(req.params.creditId));
     const result = await creditService.updatePaymentRecord(req.params.creditId, req.body.amount, req.body.date || null);

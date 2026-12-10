@@ -30,7 +30,7 @@ function healthBadgeClass(indicator) {
 }
 
 export default function UtilitiesInventory() {
-  const { isAdministrator, branches, admin, selectedBranchId } = useAuth();
+  const { isAdministrator, branches, staffBranchId, selectedBranchId } = useAuth();
   const { showToast } = useToast();
   const isMobile = useIsMobile();
   const allBranchesSelected = !selectedBranchId || selectedBranchId === "all";
@@ -194,7 +194,7 @@ export default function UtilitiesInventory() {
     setEditing(null);
     setForm({
       ...emptyForm,
-      branchId: branchFilter || (isAdministrator ? branches[0]?.branch_id : admin?.branchId) || "",
+      branchId: branchFilter || (isAdministrator ? branches[0]?.branch_id : staffBranchId) || "",
     });
     setModalOpen(true);
   };
@@ -236,7 +236,7 @@ export default function UtilitiesInventory() {
     const retail = Number(form.retailPrice);
     if (!String(form.name).trim()) return showToast("Validation Error", "Utility name is required.", "error");
     if (!form.branchId) return showToast("Validation Error", "Branch is required.", "error");
-    if (!Number.isInteger(stock) || stock < 0) return showToast("Validation Error", "Stock must be a whole number >= 0.", "error");
+    if (!Number.isInteger(stock) || stock < 0) return showToast("Validation Error", "Stock must be a whole number of 0 or more.", "error");
     if (!Number.isFinite(original) || original < 0 || !Number.isFinite(retail) || retail < 0) return showToast("Validation Error", "Prices cannot be negative.", "error");
 
     try {
@@ -416,7 +416,7 @@ export default function UtilitiesInventory() {
               <option value="">Select Branch</option>
               {isAdministrator
                 ? branches.map((branch) => <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>)
-                : <option value={admin?.branchId || ""}>Current Branch</option>}
+                : <option value={staffBranchId || ""}>Current Branch</option>}
             </select>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

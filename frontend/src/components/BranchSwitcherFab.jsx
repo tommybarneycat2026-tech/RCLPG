@@ -142,7 +142,7 @@ const snapFabPos = (pos, isMobile) => {
 // A full-screen "wash" layer (above the folder, below the zooming card) runs alongside:
 // zoom (fades to white) -> red (folder closes and returns, hidden) -> reveal -> gone.
 export default function BranchSwitcherFab() {
-  const { isAdministrator, branches, refreshBranches, selectedBranchId, switchBranch } = useAuth();
+  const { canSwitchBranch, branches, refreshBranches, selectedBranchId, switchBranch } = useAuth();
   const isMobile = useIsMobile();
   const [stage, setStage] = useState("idle");
   const [offset, setOffset] = useState({ x: 0, y: 0, scale: 1 });
@@ -410,7 +410,7 @@ export default function BranchSwitcherFab() {
     event.preventDefault();
   };
 
-  if (!isAdministrator || branches.length === 0) return null;
+  if (!canSwitchBranch || branches.length === 0) return null;
 
   // Same on-screen icon size as before, expressed against the rendered folder size.
   const closedScale = (isMobile ? ICON_SIZE.mobile : ICON_SIZE.desktop) / size;

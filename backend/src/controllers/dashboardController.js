@@ -49,10 +49,10 @@ export const getMetrics = asyncHandler(async (req, res) => {
 });
 
 export const exportReport = [
-  q("format").isIn(["excel", "pdf"]).withMessage("Format must be excel or pdf"),
+  q("format").isIn(["excel", "pdf"]).withMessage("Please choose Excel or PDF as the export format"),
   q("period")
     .isIn(["current_day", "daily", "monthly", "yearly", "custom"])
-    .withMessage("Invalid period"),
+    .withMessage("Please select a valid report period"),
   q("startDate").optional().isISO8601(),
   q("endDate").optional().isISO8601(),
   asyncHandler(async (req, res) => {
@@ -154,7 +154,7 @@ export const getDailyMetrics = [
 
 export const downloadSalesLog = [
   q("period")
-    .isIn(["today", "daily", "weekly", "monthly", "first_half", "second_half", "yearly", "single", "custom"]).withMessage("Invalid period"),
+    .isIn(["today", "daily", "weekly", "monthly", "first_half", "second_half", "yearly", "single", "custom"]).withMessage("Please select a valid report period"),
   q("startDate").optional().isISO8601(),
   q("branchId").optional({ values: "falsy" }).isString(),
   asyncHandler(async (req, res) => {
@@ -199,7 +199,7 @@ export const downloadSalesLog = [
 export const downloadSalesReport = [
   q('period')
     .isIn(['today', 'daily', 'weekly', 'monthly', 'first_half', 'second_half', 'yearly', 'custom'])
-    .withMessage('Invalid period'),
+    .withMessage('Please select a valid report period'),
   q('startDate').optional().isISO8601(),
   q('endDate').optional().isISO8601(),
   asyncHandler(async (req, res) => {
@@ -258,7 +258,7 @@ export const downloadSalesReport = [
 export const downloadCreditLog = [
   q('period')
     .isIn(['daily', 'weekly', 'monthly', 'first_half', 'second_half', 'yearly', 'single', 'custom'])
-    .withMessage('Invalid period'),
+    .withMessage('Please select a valid report period'),
   q('startDate').optional({ values: 'falsy' }).isISO8601(),
   q('endDate').optional({ values: 'falsy' }).isISO8601(),
   q('branchId').optional({ values: 'falsy' }).isString(),
@@ -308,7 +308,7 @@ export const downloadCreditLog = [
 export const downloadExpenseLog = [
   q('period')
     .isIn(['today', 'daily', 'week', 'weekly', 'month', 'monthly', 'first_half', 'second_half', 'year', 'yearly', 'single', 'custom'])
-    .withMessage('Invalid period'),
+    .withMessage('Please select a valid report period'),
   q('startDate').optional().isISO8601(),
   q('endDate').optional().isISO8601(),
   q('branchId').optional().isString(),

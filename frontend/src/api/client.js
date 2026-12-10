@@ -27,6 +27,33 @@ class ApiError extends Error {
   }
 }
 
+// Plain-language fallback when the server gives no usable message.
+function friendlyStatusMessage(status) {
+  if (status === 400) return "Some of the information entered is not valid. Please check and try again.";
+  if (status === 401) return "Your session has ended. Please log in again.";
+  if (status === 403) return "You don't have permission to do this.";
+  if (status === 404) return "The item you're looking for could not be found. It may have been removed.";
+  if (status === 408) return "The connection is too slow. Please try again.";
+  if (status === 409) return "This conflicts with existing data. Please refresh and try again.";
+  if (status === 413) return "The submitted data is too large.";
+  if (status === 429) return "Too many requests. Please wait a moment and try again.";
+  if (status === 502 || status === 503 || status === 504) {
+    return "The server is temporarily unavailable. Please try again in a moment.";
+  }
+  if (status >= 500) return "Something went wrong on our end. Please try again in a moment.";
+  return "Something went wrong. Please try again.";
+}
+
+// Hide technical server text (e.g. "Internal server error", stack-like output) from users.
+function isTechnicalMessage(message) {
+  return (
+    !message ||
+    typeof message !== "string" ||
+    /^(internal server error|request failed|error)$/i.test(message.trim()) ||
+    /\b(ECONN\w+|SQLSTATE|syntax error at|relation ".+" does not exist|undefined is not|cannot read propert)/i.test(message)
+  );
+}
+
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -90,9 +117,20 @@ async function request(
 
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new ApiError(friendlyStatusMessage(response.ok ? 500 : response.status), {
+        status: response.status,
+        code: "HTTP",
+      });
+    }
     if (!response.ok) {
-      throw new ApiError(data.message || "Request failed", {
+      const message = isTechnicalMessage(data?.message)
+        ? friendlyStatusMessage(response.status)
+        : data.message;
+      throw new ApiError(message, {
         status: response.status,
         code: "HTTP",
       });
@@ -102,7 +140,7 @@ async function request(
 
   // Non-JSON error (e.g. HTML 502/504 from a proxy) must not look like success
   if (!response.ok) {
-    throw new ApiError(`Server error (${response.status}). Please try again.`, {
+    throw new ApiError(friendlyStatusMessage(response.status), {
       status: response.status,
       code: "HTTP",
     });

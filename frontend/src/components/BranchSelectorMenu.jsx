@@ -160,7 +160,7 @@ function BranchCardBodyCompact({ item, active }) {
 // Picking another branch grows a red circle from the card until it fills the screen,
 // then the selector closes, the red fades to a dim backdrop and a confirmation modal shows.
 export default function BranchSelectorPanel({ open, onClose }) {
-  const { isAdministrator, branches, refreshBranches, selectedBranchId, switchBranch } = useAuth();
+  const { canSwitchBranch, branches, refreshBranches, selectedBranchId, switchBranch } = useAuth();
   const isMobile = useIsMobile();
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
@@ -265,7 +265,7 @@ export default function BranchSelectorPanel({ open, onClose }) {
     [branches],
   );
 
-  if (!isAdministrator) return null;
+  if (!canSwitchBranch) return null;
 
   const handlePick = (item, event) => {
     if (transition) return;

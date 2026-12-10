@@ -7,7 +7,7 @@ async function getCustomerLocationColumns(db = { query }) {
   if (customerLocationColumnsCache) return customerLocationColumnsCache;
   const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
-    throw new AppError('Database query executor is unavailable', 500);
+    throw new AppError('Something went wrong on our end. Please try again in a moment.', 500);
   }
   const result = await executor(
     `SELECT column_name
@@ -24,7 +24,7 @@ async function validateCustomerType(customerTypeId, db = { query }) {
   if (!customerTypeId) return;
   const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
-    throw new AppError('Database query executor is unavailable', 500);
+    throw new AppError('Something went wrong on our end. Please try again in a moment.', 500);
   }
   const result = await executor(
     `SELECT customer_type_id FROM customer_type WHERE customer_type_id = $1`,
@@ -349,7 +349,7 @@ export const OVERDUE_90_PLUS_START_DAY = 91;
 async function resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress } = {}, db = { query }) {
   const executor = typeof db === 'function' ? db : db?.query?.bind(db);
   if (typeof executor !== 'function') {
-    throw new AppError('Database query executor is unavailable', 500);
+    throw new AppError('Something went wrong on our end. Please try again in a moment.', 500);
   }
   if (!provinceCode && !municipalityCode && !barangayCode && !streetAddress) return null;
   if (!provinceCode || !municipalityCode || !barangayCode) {

@@ -16,7 +16,7 @@ function productLabel(product) {
 
 export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const { showToast } = useToast();
-  const { branches, selectedBranchId, isAdministrator, admin } = useAuth();
+  const { branches, selectedBranchId, isAdministrator, staffBranchId } = useAuth();
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [customerTypes, setCustomerTypes] = useState([]);
@@ -77,12 +77,12 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const [staffBranchName, setStaffBranchName] = useState("");
 
   useEffect(() => {
-    if (!open || isAdministrator || !admin?.branchId) return;
+    if (!open || isAdministrator || !staffBranchId) return;
     let cancelled = false;
     api.getBranches()
       .then((response) => {
         if (cancelled) return;
-        const match = (response.data || []).find((branch) => branch.branch_id === admin.branchId);
+        const match = (response.data || []).find((branch) => branch.branch_id === staffBranchId);
         setStaffBranchName(match?.name || "");
       })
       .catch(() => {
@@ -91,11 +91,11 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     return () => {
       cancelled = true;
     };
-  }, [open, isAdministrator, admin?.branchId]);
+  }, [open, isAdministrator, staffBranchId]);
 
   const availableBranches = isAdministrator
     ? branches
-    : (admin?.branchId ? [{ branch_id: admin.branchId, name: staffBranchName || "Assigned Branch" }] : []);
+    : (staffBranchId ? [{ branch_id: staffBranchId, name: staffBranchName || "Assigned Branch" }] : []);
 
   const brands = useMemo(
     () => [...new Set(products.map((p) => p.brand))],
@@ -165,7 +165,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
             compact
             submitLabel="Review & Save Sale"
             branches={availableBranches}
-            selectedBranchId={isAdministrator ? selectedBranchId : (admin?.branchId || "")}
+            selectedBranchId={isAdministrator ? selectedBranchId : staffBranchId}
           />
         )}
       </Modal>

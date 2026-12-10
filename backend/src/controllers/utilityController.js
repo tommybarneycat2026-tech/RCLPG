@@ -152,7 +152,7 @@ export const listUtilitySales = [
 ];
 
 export const downloadUtilitySales = [
-  q("period").isIn(EXPORT_PERIODS).withMessage("Invalid period"),
+  q("period").isIn(EXPORT_PERIODS).withMessage("Please select a valid report period"),
   q("startDate").optional({ values: "falsy" }).isISO8601(),
   q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("customerName").optional().isString(),
