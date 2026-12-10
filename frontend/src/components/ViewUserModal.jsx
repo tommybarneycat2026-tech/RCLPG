@@ -9,6 +9,9 @@ import { formatRoleLabel } from '../utils/roles';
 import { formatDateLocale } from '../utils/dates';
 import { ButtonLabel } from './ui/ButtonSpinner';
 
+// "All Branches" is stored as no assigned branch (branch_id = NULL).
+const ALL_BRANCHES = 'all';
+
 // Styled after the Customer Details / Edit Customer modals on the Customer & Sales Log page.
 function DetailItem({ label, value, accent = false }) {
   return (
@@ -31,13 +34,19 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [branches, setBranches] = useState([]);
   const [form, setForm] = useState({
     name: '',
     username: '',
     email: '',
     phoneNumber: '',
+    branchId: ALL_BRANCHES,
     password: '',
   });
+
+  useEffect(() => {
+    api.getBranches().then((r) => setBranches(r.data || [])).catch(() => setBranches([]));
+  }, []);
 
   const loadUser = useCallback(async () => {
     try {
@@ -49,6 +58,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
         username: result.data.username,
         email: result.data.email,
         phoneNumber: result.data.phoneNumber,
+        branchId: result.data.branchId || ALL_BRANCHES,
         password: '',
       });
     } catch (err) {
@@ -71,6 +81,7 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
         username: form.username.trim(),
         email: form.email.trim(),
         phoneNumber: form.phoneNumber.trim(),
+        branchId: form.branchId && form.branchId !== ALL_BRANCHES ? form.branchId : null,
       };
       if (form.password.trim()) payload.password = form.password;
       const result = await api.updateUser(userId, payload);
@@ -110,13 +121,20 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
       username: user?.username || '',
       email: user?.email || '',
       phoneNumber: user?.phoneNumber || '',
+      branchId: user?.branchId || ALL_BRANCHES,
       password: '',
     });
   };
 
   const isSelf = currentAdmin?.adminId === userId;
   const isArchived = user?.status === 'Archived';
-  const branchLabel = branchName || 'All Branches';
+  // Resolve from the user's current branchId so the label reflects edits immediately.
+  const resolvedBranchName = user
+    ? (user.branchId
+      ? branches.find((b) => b.branch_id === user.branchId)?.name || user.branchName || branchName
+      : null)
+    : branchName;
+  const branchLabel = resolvedBranchName || 'All Branches';
 
   if (confirmDelete) {
     return (
@@ -193,6 +211,22 @@ export default function ViewUserModal({ userId, branchName, onClose, onUpdated }
               onChange={(e) => setForm((prev) => ({ ...prev, phoneNumber: e.target.value }))}
               className={modalFieldClass}
             />
+          </div>
+          <div>
+            <label htmlFor="view-user-branch" className={modalLabelClass}>Branch</label>
+            <select
+              id="view-user-branch"
+              value={form.branchId}
+              onChange={(e) => setForm((prev) => ({ ...prev, branchId: e.target.value }))}
+              className={modalFieldClass}
+            >
+              <option value={ALL_BRANCHES}>All Branches</option>
+              {branches.map((branch) => (
+                <option key={branch.branch_id} value={branch.branch_id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label htmlFor="view-user-password" className={modalLabelClass}>New Password (optional)</label>
