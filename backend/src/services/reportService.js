@@ -653,7 +653,7 @@ export async function buildSalesReportPdfBuffer(analytics, title, periodLabel, g
   return endPromise;
 }
 
-export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics = {}) {
+export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics = {}, { includeSummary = true } = {}) {
   const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
   const chunks = [];
   const summary = analytics.summary || {};
@@ -790,7 +790,7 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
     doc.y = rowStartY + lineHeight;
   }
 
-  const shouldRenderSections = shouldRenderSalesLogSummarySections({
+  const shouldRenderSections = includeSummary && shouldRenderSalesLogSummarySections({
     summary,
     productMix,
     locationSummaryRows,

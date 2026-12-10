@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { validate } from "../middleware/validate.js";
-import { authenticate, requireAdministrator } from "../middleware/auth.js";
+import { authenticate, requireAdministrator, requireAllBranchAccess } from "../middleware/auth.js";
 import * as dashboardController from "../controllers/dashboardController.js";
 
 const router = Router();
@@ -43,19 +43,20 @@ router.get(
 );
 router.get(
   "/download-sales-log",
-  requireAdministrator,
+  // "All Branches" staff may download the log too, without income summaries.
+  requireAllBranchAccess,
   ...dashboardController.downloadSalesLog,
   validate,
 );
 router.get(
   "/download-expense-log",
-  requireAdministrator,
+  requireAllBranchAccess,
   ...dashboardController.downloadExpenseLog,
   validate,
 );
 router.get(
   "/download-credit-log",
-  requireAdministrator,
+  requireAllBranchAccess,
   ...dashboardController.downloadCreditLog,
   validate,
 );

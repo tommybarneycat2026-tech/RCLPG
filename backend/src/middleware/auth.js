@@ -46,6 +46,14 @@ export function requireAdministrator(req, _res, next) {
   next();
 }
 
+// Administrators and "All Branches" staff (staff with no assigned branch).
+export function requireAllBranchAccess(req, _res, next) {
+  if (!isAdministratorRole(req.admin?.role) && !req.user?.allBranchAccess) {
+    return next(new AppError('You do not have permission to perform this action.', 403));
+  }
+  next();
+}
+
 export function requireOwner(req, _res, next) {
   if (!isAdministratorRole(req.admin?.role)) {
     return next(new AppError('Only administrators can perform this action.', 403));

@@ -35,7 +35,7 @@ function formatLastLpgPurchase(dateValue) {
 
 export default function SalesLogPage() {
   const { showToast } = useToast();
-  const { isAdministrator, branches, selectedBranchId } = useAuth();
+  const { isAdministrator, hasAllBranchAccess, branches, selectedBranchId } = useAuth();
   const [sales, setSales] = useState([]);
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
@@ -821,7 +821,7 @@ export default function SalesLogPage() {
                 </div>
 
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                  {isAdministrator && (
+                  {(isAdministrator || hasAllBranchAccess) && (
                     <button
                       type="button"
                       onClick={() => setDownloadModalOpen(true)}
@@ -1057,7 +1057,7 @@ export default function SalesLogPage() {
                 <p className="text-xs text-slate-400">View and manage recorded expenses</p>
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                {isAdministrator && (
+                {(isAdministrator || hasAllBranchAccess) && (
                   <button
                     type="button"
                     onClick={() => setExpenseDownloadOpen(true)}
@@ -1287,7 +1287,7 @@ export default function SalesLogPage() {
                 </div>
 
                 <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
-                  {isAdministrator && (
+                  {(isAdministrator || hasAllBranchAccess) && (
                     <button
                       type="button"
                       onClick={() => setCustomerDownloadOpen(true)}

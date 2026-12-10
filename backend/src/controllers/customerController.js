@@ -21,9 +21,13 @@ export const listCustomers = [
   q('branchId').optional({ values: 'falsy' }).isString(),
   asyncHandler(async (req, res) => {
     const includeArchived = req.query.includeArchived === 'true';
+    // "All Branches" staff may pick a branch (e.g. in the download modal); with
+    // no branchId they keep their currently selected branch.
     const branchId = isAdministratorRole(req.user?.role)
       ? (req.query.branchId && req.query.branchId !== 'all' ? req.query.branchId : null)
-      : (req.user?.branchId || null);
+      : req.user?.allBranchAccess && req.query.branchId
+        ? (req.query.branchId !== 'all' ? req.query.branchId : null)
+        : (req.user?.branchId || null);
     const customers = await customerService.listCustomers(
       req.query.search || '',
       branchId,

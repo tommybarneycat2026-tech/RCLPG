@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate, requireAdministrator } from "../middleware/auth.js";
+import { authenticate, requireAdministrator, requireAllBranchAccess } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
 import * as utilityController from "../controllers/utilityController.js";
 
@@ -13,7 +13,7 @@ router.patch("/:utilityId/stock", requireAdministrator, ...utilityController.add
 router.delete("/:utilityId", requireAdministrator, ...utilityController.archiveUtility, validate);
 
 router.get("/sales", ...utilityController.listUtilitySales, validate);
-router.get("/sales/export", ...utilityController.downloadUtilitySales, validate);
+router.get("/sales/export", requireAllBranchAccess, ...utilityController.downloadUtilitySales, validate);
 router.post("/sales", ...utilityController.createUtilitySale, validate);
 router.put("/sales/:utilitySaleId", requireAdministrator, ...utilityController.updateUtilitySale, validate);
 router.delete("/sales/:utilitySaleId", requireAdministrator, ...utilityController.deleteUtilitySale, validate);

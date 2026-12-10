@@ -206,7 +206,7 @@ function CreditDetailModal({ saleId, readOnly, onClose, onSettled }) {
 
 export default function CreditLogsPage() {
   const { showToast } = useToast();
-  const { isAdministrator, branches, selectedBranchId } = useAuth();
+  const { isAdministrator, hasAllBranchAccess, branches, selectedBranchId } = useAuth();
   const allBranchesSelected = !selectedBranchId || selectedBranchId === 'all';
   // Branch filter is only for administrators viewing All Branches (page remounts on branch switch).
   const showBranchFilter = isAdministrator && allBranchesSelected;
@@ -367,6 +367,7 @@ export default function CreditLogsPage() {
           <p className="text-xs text-red-600 font-bold uppercase tracking-wider">UTANG DESK</p>
           <p className="text-xs text-slate-400">Track outstanding balances, installment payments, and customer credit status</p>
         </div>
+        {(isAdministrator || hasAllBranchAccess) && (
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           <button
             type="button"
@@ -379,6 +380,7 @@ export default function CreditLogsPage() {
             Download PDF
           </button>
         </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end justify-end">

@@ -19,7 +19,7 @@ const PERIODS = [
 
 export default function DownloadCreditLogModal({ onClose, initialBranchId = '' }) {
   const { showToast } = useToast();
-  const { isAdministrator, selectedBranchId } = useAuth();
+  const { canSwitchBranch, selectedBranchId } = useAuth();
   const [branchId, setBranchId] = useState(() => getDefaultDownloadBranch(initialBranchId, selectedBranchId));
   const [period, setPeriod] = useState('daily');
   const [monthValue, setMonthValue] = useState('');
@@ -33,7 +33,7 @@ export default function DownloadCreditLogModal({ onClose, initialBranchId = '' }
     try {
       setLoading(true);
       const params = { period };
-      if (isAdministrator) params.branchId = branchId;
+      if (canSwitchBranch) params.branchId = branchId;
 
       if (period === 'monthly') {
         if (!monthValue) {

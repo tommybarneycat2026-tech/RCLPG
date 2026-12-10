@@ -21,7 +21,7 @@ export default function DownloadCustomerListModal({
   initialFilters = {},
 }) {
   const { showToast } = useToast();
-  const { isAdministrator, branches, selectedBranchId } = useAuth();
+  const { canSwitchBranch, branches, selectedBranchId } = useAuth();
   const [branchId, setBranchId] = useState(() => getDefaultDownloadBranch(initialFilters.branchId, selectedBranchId));
   const [customer, setCustomer] = useState(initialFilters.customer || '');
   const [customers, setCustomers] = useState([]);
@@ -81,7 +81,7 @@ export default function DownloadCustomerListModal({
   useEffect(() => {
     let active = true;
     const params = { includeArchived: String(includeArchived) };
-    if (isAdministrator) params.branchId = branchId || 'all';
+    if (canSwitchBranch) params.branchId = branchId || 'all';
 
     setCustomersLoading(true);
     api.getCustomers(params)
@@ -102,13 +102,13 @@ export default function DownloadCustomerListModal({
       .finally(() => { if (active) setCustomersLoading(false); });
 
     return () => { active = false; };
-  }, [branchId, includeArchived, isAdministrator]);
+  }, [branchId, includeArchived, canSwitchBranch]);
 
   if (!open) return null;
 
   const buildFilterSummary = () => {
     const parts = [];
-    parts.push(`Branch: ${isAdministrator ? getBranchLabel(branchId, branches) : 'Assigned Branch'}`);
+    parts.push(`Branch: ${canSwitchBranch ? getBranchLabel(branchId, branches) : 'Assigned Branch'}`);
     const selectedCustomer = customers.find((item) => item.customer_id === customer);
     if (selectedCustomer) parts.push(`Customer: "${selectedCustomer.name}"`);
     const locationParts = [
@@ -127,7 +127,7 @@ export default function DownloadCustomerListModal({
       includeArchived: String(includeArchived),
       filterSummary: buildFilterSummary(),
     };
-    if (isAdministrator) params.branchId = branchId;
+    if (canSwitchBranch) params.branchId = branchId;
     if (customer) params.customerId = customer;
     if (provinceCode) params.provinceCode = provinceCode;
     if (municipalityCode) params.municipalityCode = municipalityCode;
@@ -154,7 +154,7 @@ export default function DownloadCustomerListModal({
 
   const titleId = 'download-customers-title';
   // With "All Branches", names can repeat across branches, so show the branch.
-  const showCustomerBranch = isAdministrator && (!branchId || branchId === 'all');
+  const showCustomerBranch = canSwitchBranch && (!branchId || branchId === 'all');
 
   return (
     <ModalOverlay open={open} onClose={onClose} closeDisabled={loading} labelledBy={titleId} size="md">

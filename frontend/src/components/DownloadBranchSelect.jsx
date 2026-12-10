@@ -2,15 +2,16 @@ import { useAuth } from '../context/AuthContext';
 
 /**
  * Branch picker for PDF download modals. Administrators choose any branch or
- * all branches; staff are locked to their assigned branch (enforced server-side).
+ * all branches, as do "All Branches" staff; staff assigned to a branch are
+ * locked to it (enforced server-side).
  */
 export default function DownloadBranchSelect({ id, value, onChange, labelClass, fieldClass }) {
-  const { isAdministrator, branches } = useAuth();
+  const { canSwitchBranch, branches } = useAuth();
 
   return (
     <div>
       <label htmlFor={id} className={labelClass}>Branch</label>
-      {isAdministrator ? (
+      {canSwitchBranch ? (
         <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className={fieldClass}>
           <option value="all">All Branches</option>
           {(branches || []).map((branch) => (

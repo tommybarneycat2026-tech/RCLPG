@@ -37,7 +37,7 @@ export default function DownloadPeriodModal({
   initialBranchId = '',
 }) {
   const { showToast } = useToast();
-  const { isAdministrator, selectedBranchId } = useAuth();
+  const { canSwitchBranch, selectedBranchId } = useAuth();
   const [branchId, setBranchId] = useState(() => getDefaultDownloadBranch(initialBranchId, selectedBranchId));
   const [period, setPeriod] = useState('today');
   const [monthValue, setMonthValue] = useState(() => todayInManila().slice(0, 7));
@@ -62,8 +62,9 @@ export default function DownloadPeriodModal({
 
   const buildParams = () => {
     const params = { period };
-    // Staff branch scope is enforced by the server; only administrators choose.
-    if (isAdministrator) params.branchId = branchId;
+    // Staff branch scope is enforced by the server; only administrators and
+    // "All Branches" staff choose.
+    if (canSwitchBranch) params.branchId = branchId;
 
     if (period === 'monthly') {
       if (!monthValue) {

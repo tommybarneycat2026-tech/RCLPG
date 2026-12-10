@@ -14,7 +14,7 @@ import { detailDeleteButtonClass, detailEditButtonClass } from "./DetailGrid";
 import { formatDateLocale, formatDateTimeLocale } from "../utils/dates";
 
 export default function UtilitySalesView() {
-  const { isAdministrator } = useAuth();
+  const { isAdministrator, hasAllBranchAccess } = useAuth();
   const { showToast } = useToast();
   const isMobile = useIsMobile();
   const [sales, setSales] = useState([]);
@@ -100,7 +100,7 @@ export default function UtilitySalesView() {
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          {isAdministrator && (
+          {(isAdministrator || hasAllBranchAccess) && (
             <button
               type="button"
               onClick={() => setDownloadModalOpen(true)}

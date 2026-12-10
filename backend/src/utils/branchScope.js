@@ -14,10 +14,13 @@ export function getBranchScope(req) {
 /**
  * Branch for export downloads. Administrators may pick a branch with the
  * `branchId` query param ('all' = every branch; absent = current selection).
- * Staff are always scoped to their assigned branch.
+ * "All Branches" staff (no assigned branch) choose the same way. Staff assigned
+ * to a branch are always scoped to it.
  */
 export function resolveExportBranchId(req) {
-  if (!isAdministratorRole(req.user?.role)) return req.user?.branchId || req.user?.branch_id || null;
+  if (!isAdministratorRole(req.user?.role) && !req.user?.allBranchAccess) {
+    return req.user?.branchId || req.user?.branch_id || null;
+  }
   const requested = req.query?.branchId;
   if (requested === 'all') return null;
   if (requested) return String(requested);
