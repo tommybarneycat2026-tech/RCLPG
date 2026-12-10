@@ -30,7 +30,7 @@ function healthBadgeClass(indicator) {
 }
 
 export default function UtilitiesInventory() {
-  const { isAdministrator, branches, staffBranchId, selectedBranchId } = useAuth();
+  const { isAdministrator, hasAllBranchAccess, branches, staffBranchId, selectedBranchId } = useAuth();
   const { showToast } = useToast();
   const isMobile = useIsMobile();
   const allBranchesSelected = !selectedBranchId || selectedBranchId === "all";
@@ -105,8 +105,10 @@ export default function UtilitiesInventory() {
   }, [filtered]);
 
   // A single branch is in view when an admin picks a branch or the user is
-  // branch-scoped staff; then every utility is listed in one table.
-  const singleBranchView = Boolean(branchFilter) || !isAdministrator;
+  // branch-scoped staff; then every utility is listed in one table. "All
+  // Branches" staff viewing All Branches get the admin layout with branches.
+  const singleBranchView = Boolean(branchFilter)
+    || (!isAdministrator && !(hasAllBranchAccess && allBranchesSelected));
   const singleBranchRows = useMemo(
     () => groupedByName.flatMap(([, rows]) => rows),
     [groupedByName],

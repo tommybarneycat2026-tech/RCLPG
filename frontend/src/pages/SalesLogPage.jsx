@@ -125,7 +125,8 @@ export default function SalesLogPage() {
   const [searchParams] = useSearchParams();
   const viewParam = searchParams.get("view");
   const activeView = ["sales", "utilities", "customers", "expenses"].includes(viewParam) ? viewParam : "sales";
-  const showPurchaseInsightsBranches = isAdministrator
+  // Administrators and "All Branches" staff see the Branch column when viewing All Branches.
+  const showPurchaseInsightsBranches = (isAdministrator || hasAllBranchAccess)
     && (!selectedBranchId || selectedBranchId === "all")
     && (branches?.length || 0) > 1;
 
