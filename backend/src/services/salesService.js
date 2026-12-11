@@ -922,6 +922,32 @@ export async function getDashboardSalesMetrics(branchId = null) {
   return result.rows[0];
 }
 
+// LPG units sold for the Dashboard summary cards, using the same date filter
+// and branch scope as the Sales Report.
+export async function getItemsSoldTotal({
+  quickFilter = "month",
+  startDate,
+  endDate,
+  branchId = null,
+} = {}) {
+  const { where, params } = buildReportDateFilter(quickFilter, startDate, endDate, "sr.date_created");
+  const queryParams = [...params];
+  let branchClause = '';
+  if (branchId) {
+    queryParams.push(branchId);
+    branchClause = `AND sr.branch_id = $${queryParams.length}`;
+  }
+  const result = await query(
+    `SELECT COALESCE(SUM(sr.sale_quantity), 0)::int AS total_items_sold
+     FROM sales_records sr
+     WHERE sr.status IN ('Active', 'Finished')
+     ${where}
+     ${branchClause}`,
+    queryParams,
+  );
+  return Number(result.rows[0]?.total_items_sold || 0);
+}
+
 // Brand-level sold-units distribution. Accepts the same quickFilter/date
 // range as getSalesReport so it responds to the report's active filter
 // instead of always reflecting all-time totals.

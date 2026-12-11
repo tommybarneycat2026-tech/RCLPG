@@ -413,14 +413,26 @@ export async function getInventoryMetrics(branchId = null) {
   const params = branchId ? [branchId] : [];
   const branchClause = branchId ? 'AND bi.branch_id = $1' : '';
   const result = await query(
-    `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity, p.created_at
+    `SELECT p.product_id, p.brand, p.weight_class, bi.branch_id, bi.status, bi.stock_quantity, p.created_at
      FROM lpg_products p
      JOIN branch_inventory bi ON bi.product_id=p.product_id
      WHERE bi.is_archived = FALSE ${branchClause}
      ORDER BY p.created_at ASC, p.product_id ASC`, params,
   );
 
-  const canonicalProducts = selectCanonicalInventoryProducts(result.rows);
+  // Pick canonical products per branch, then sum across branches. Running the
+  // canonical selection over every branch at once would keep a single row per
+  // brand/weight/status and drop the other branches' stock ("All Branches").
+  const rowsByBranch = new Map();
+  result.rows.forEach((row) => {
+    const key = String(row.branch_id);
+    const bucket = rowsByBranch.get(key) || [];
+    bucket.push(row);
+    rowsByBranch.set(key, bucket);
+  });
+  const canonicalProducts = Array.from(rowsByBranch.values()).flatMap(
+    (branchRows) => selectCanonicalInventoryProducts(branchRows),
+  );
   const totals = canonicalProducts.reduce(
     (summary, product) => {
       if (product.status === "Filled Tank") summary.total_filled += Number(product.stock_quantity || 0);

@@ -6,8 +6,8 @@ import { CardGridSkeleton } from "./ui/skeletons";
 // Used on both the Inventory Catalog (Utilities section) and the Dashboard so
 // there is a single implementation to maintain. Pass the loaded utility rows;
 // `branchFilter` optionally narrows the summary to one branch.
-export default function UtilityInventoryOverview({ utilities = [], branchFilter = "", loading = false }) {
-  const [overviewExpanded, setOverviewExpanded] = useState(true);
+export default function UtilityInventoryOverview({ utilities = [], branchFilter = "", loading = false, defaultExpanded = true }) {
+  const [overviewExpanded, setOverviewExpanded] = useState(defaultExpanded);
 
   const overview = useMemo(() => {
     const scoped = utilities.filter((row) => !branchFilter || String(row.branch_id) === String(branchFilter));

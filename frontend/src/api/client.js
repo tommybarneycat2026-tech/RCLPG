@@ -208,6 +208,10 @@ export const api = {
   createUser: (body) =>
     request("/users", { method: "POST", body: JSON.stringify(body) }),
   getMetrics: () => request("/dashboard/metrics"),
+  getSummaryCards: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/dashboard/summary-cards${qs ? `?${qs}` : ""}`);
+  },
   getProducts: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/products${qs ? `?${qs}` : ""}`);

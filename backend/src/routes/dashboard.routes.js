@@ -7,28 +7,15 @@ const router = Router();
 
 router.use(authenticate);
 
-// General dashboard metrics (top summary cards, low stock reminder) are
-// visible to every authenticated user. The Sales Report, its exports, and
-// the legacy generic export are admin-only — staff never see this data.
+// General dashboard metrics, the summary cards and the on-screen Sales Report
+// are visible to every authenticated user. Branch scope is enforced by
+// resolveExportBranchId: staff assigned to a branch only see that branch.
+// Sales Report downloads and the legacy generic export stay admin-only.
 router.get("/metrics", dashboardController.getMetrics);
-router.get(
-  "/sales-report",
-  requireAdministrator,
-  ...dashboardController.getSalesReport,
-  validate,
-);
-router.get(
-  "/daily-metrics",
-  requireAdministrator,
-  ...dashboardController.getDailyMetrics,
-  validate,
-);
-router.get(
-  "/utility-report",
-  requireAdministrator,
-  ...dashboardController.getUtilitySalesReport,
-  validate,
-);
+router.get("/summary-cards", ...dashboardController.getSummaryCards, validate);
+router.get("/sales-report", ...dashboardController.getSalesReport, validate);
+router.get("/daily-metrics", ...dashboardController.getDailyMetrics, validate);
+router.get("/utility-report", ...dashboardController.getUtilitySalesReport, validate);
 router.get(
   "/export",
   requireAdministrator,

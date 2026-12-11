@@ -12,12 +12,12 @@ const FALLBACK_BRANDS = ['Regasco', 'Seagas', 'Pryce'];
 // single implementation to maintain. Pass a `refreshKey` that changes
 // whenever inventory-affecting actions occur (sales, product edits) to
 // trigger an automatic refetch.
-export default function BrandInventoryOverview({ refreshKey = 0 }) {
+export default function BrandInventoryOverview({ refreshKey = 0, defaultExpanded = true }) {
   const { showToast } = useToast();
   const [brands, setBrands] = useState([]);
   const [overview, setOverview] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
   const loadData = useCallback(async () => {
     try {

@@ -297,6 +297,21 @@ function formatPeso(value) {
   }).format(Number(value || 0));
 }
 
+// Utility units sold for the Dashboard summary cards, using the same date
+// filter and branch scope as the Sales Report.
+export async function getUtilityUnitsSold({ quickFilter = "month", startDate, endDate, branchId = null } = {}) {
+  const { where: dateClause, params } = buildReportDateFilter(quickFilter, startDate, endDate, "us.date_created");
+  let branchClause = "";
+  if (branchId) { params.push(branchId); branchClause = `AND us.branch_id = $${params.length}`; }
+  const result = await query(
+    `SELECT COALESCE(SUM(us.sale_quantity), 0)::int AS units_sold
+     FROM utility_sales us
+     WHERE 1=1 ${dateClause} ${branchClause}`,
+    params,
+  );
+  return Number(result.rows[0]?.units_sold || 0);
+}
+
 /**
  * Utility sales summary + daily trend for the Dashboard Sales Report.
  * Cost of goods uses the branch's current utility original price, mirroring

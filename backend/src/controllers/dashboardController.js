@@ -48,6 +48,43 @@ export const getMetrics = asyncHandler(async (req, res) => {
   });
 });
 
+// Top summary cards (Total Items Sold, Total Filled Stock, Total Empty Stock)
+// follow the Sales Report filters. Items sold respects the date range, branch
+// and sale type; stock totals are a current snapshot, so only the branch applies.
+export const getSummaryCards = [
+  q("quickFilter")
+    .optional()
+    .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
+  q("startDate").optional().isISO8601(),
+  q("endDate").optional().isISO8601(),
+  q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
+  q("saleType").optional().isIn(["all", "lpg", "utility"]),
+  asyncHandler(async (req, res) => {
+    const filters = {
+      quickFilter: req.query.quickFilter || "today",
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+      branchId: resolveExportBranchId(req),
+    };
+    const saleType = req.query.saleType || "all";
+
+    const [lpgItemsSold, utilityItemsSold, inventoryMetrics] = await Promise.all([
+      saleType !== "utility" ? salesService.getItemsSoldTotal(filters) : 0,
+      saleType !== "lpg" ? utilityService.getUtilityUnitsSold(filters) : 0,
+      productService.getInventoryMetrics(filters.branchId),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        totalItemsSold: lpgItemsSold + utilityItemsSold,
+        totalFilledStock: inventoryMetrics.total_filled,
+        totalEmptyStock: inventoryMetrics.total_empty,
+      },
+    });
+  }),
+];
+
 export const exportReport = [
   q("format").isIn(["excel", "pdf"]).withMessage("Please choose Excel or PDF as the export format"),
   q("period")

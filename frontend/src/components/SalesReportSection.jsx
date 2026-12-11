@@ -217,9 +217,12 @@ const SALE_TYPE_OPTIONS = [
 const formatChartDateTick = (date) =>
   formatDateLocale(date, "en-PH", { month: "short", day: "numeric" });
 
-export default function SalesReportSection({ refreshKey = 0 }) {
+// onFiltersChange(params) receives the resolved report filters
+// ({ quickFilter, startDate?, endDate?, branchId, saleType }) whenever they
+// change, so other dashboard widgets can follow the same filters.
+export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) {
   const { showToast } = useToast();
-  const { branches, selectedBranchId } = useAuth();
+  const { branches, selectedBranchId, isAdministrator, canSwitchBranch } = useAuth();
   const [quickFilter, setQuickFilter] = useState("today");
   const [branchFilter, setBranchFilter] = useState(selectedBranchId || "all");
   const [saleType, setSaleType] = useState("all");
@@ -233,6 +236,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
 
   const requestIdRef = useRef(0);
+  const onFiltersChangeRef = useRef(onFiltersChange);
+  onFiltersChangeRef.current = onFiltersChange;
   // Mobile shows only the filters and metric cards; charts are desktop-only.
   const isMobile = useIsMobile();
   const showLpg = saleType !== "utility";
@@ -265,6 +270,8 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         params.quickFilter = quickFilter;
       }
 
+      onFiltersChangeRef.current?.({ ...params, saleType });
+
       // Only request the data the selected Sale Type needs.
       const [reportRes, metricsRes, utilityRes] = await Promise.all([
         showLpg ? api.getSalesReport(params) : null,
@@ -287,7 +294,7 @@ export default function SalesReportSection({ refreshKey = 0 }) {
         setLoading(false);
       }
     }
-  }, [quickFilter, singleDate, dateRange, branchFilter, showLpg, showUtility, isMobile, showToast]);
+  }, [quickFilter, singleDate, dateRange, branchFilter, saleType, showLpg, showUtility, isMobile, showToast]);
 
   useEffect(() => {
     loadReport();
@@ -320,13 +327,16 @@ export default function SalesReportSection({ refreshKey = 0 }) {
             Sales Overview — filter to refresh all widgets
           </Text>
         </div>
-        <button
-          type="button"
-          onClick={() => setDownloadModalOpen(true)}
-          className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0"
-        >
-          Download Sales Report
-        </button>
+        {/* The Sales Report download endpoint is administrator-only. */}
+        {isAdministrator && (
+          <button
+            type="button"
+            onClick={() => setDownloadModalOpen(true)}
+            className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0"
+          >
+            Download Sales Report
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -345,15 +355,18 @@ export default function SalesReportSection({ refreshKey = 0 }) {
             { value: "custom", label: "Custom Date Range" },
           ]}
         />
-        <Select
-          label="Branch"
-          value={branchFilter}
-          onChange={(v) => setBranchFilter(v || "all")}
-          data={[
-            { value: "all", label: "All Branches" },
-            ...branches.map((branch) => ({ value: String(branch.branch_id), label: branch.name })),
-          ]}
-        />
+        {/* Staff assigned to a branch are always scoped to it by the API. */}
+        {canSwitchBranch && (
+          <Select
+            label="Branch"
+            value={branchFilter}
+            onChange={(v) => setBranchFilter(v || "all")}
+            data={[
+              { value: "all", label: "All Branches" },
+              ...branches.map((branch) => ({ value: String(branch.branch_id), label: branch.name })),
+            ]}
+          />
+        )}
         <Select
           label="Sale Type"
           value={saleType}

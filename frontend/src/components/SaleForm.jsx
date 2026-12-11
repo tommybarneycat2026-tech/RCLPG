@@ -71,6 +71,9 @@ export default function SaleForm({
   branches = [],
   selectedBranchId = "",
   onBranchChange,
+  // Record New Sale only: hide weight classes with no stock. When the brand
+  // has a single weight class and it is out of stock, lock the fields instead.
+  hideOutOfStockWeights = false,
 }) {
   const { showToast } = useToast();
   const [mode, setMode] = useState(
@@ -201,7 +204,27 @@ export default function SaleForm({
     initialValues?.emptyTankProductId || "",
   );
 
-  const weightGroups = groupedProductOptions;
+  const groupHasStock = (group) =>
+    group.options.some((option) => Number(option.product.stock_quantity) > 0);
+
+  // The brand's only weight class (for the chosen tank type) has no stock.
+  const isSoleWeightOutOfStock =
+    hideOutOfStockWeights &&
+    groupedProductOptions.length === 1 &&
+    !groupHasStock(groupedProductOptions[0]);
+
+  const weightGroups = useMemo(() => {
+    if (!hideOutOfStockWeights || isSoleWeightOutOfStock) return groupedProductOptions;
+    return groupedProductOptions.filter(groupHasStock);
+  }, [groupedProductOptions, hideOutOfStockWeights, isSoleWeightOutOfStock]);
+
+  // Several weight classes exist but every one of them is out of stock.
+  const isBrandOutOfStock =
+    hideOutOfStockWeights &&
+    !isSoleWeightOutOfStock &&
+    groupedProductOptions.length > 0 &&
+    weightGroups.length === 0;
+  const isStockLocked = isSoleWeightOutOfStock || isBrandOutOfStock;
 
   const stockOptions = useMemo(() => {
     const group = weightGroups.find((g) => g.weightClass === selectedWeight);
@@ -432,6 +455,11 @@ export default function SaleForm({
         branches.length ? "Please select a branch." : "Choose a specific branch from the branch switcher first.",
         "error",
       );
+      return;
+    }
+
+    if (isStockLocked) {
+      showToast("Out of Stock", `${brand} has no available stock to sell.`, "error");
       return;
     }
 
@@ -745,7 +773,8 @@ export default function SaleForm({
                   setSelectedWeight(e.target.value);
                   setSelectedEmptyTankId("");
                 }}
-                className="w-full text-xs py-3 px-4 border border-slate-200 bg-white rounded-xl"
+                disabled={isStockLocked}
+                className="w-full text-xs py-3 px-4 border border-slate-200 bg-white rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
               >
                 <option value="" disabled>
                   Select a weight
@@ -769,8 +798,9 @@ export default function SaleForm({
                 id="product"
                 value={productId}
                 onChange={(e) => setProductId(e.target.value)}
-                required
-                className="w-full text-xs font-sans font-light py-3 px-4 border border-slate-200 bg-white rounded-xl"
+                required={!isStockLocked}
+                disabled={isStockLocked}
+                className="w-full text-xs font-sans font-light py-3 px-4 border border-slate-200 bg-white rounded-xl disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
               >
                 <option value="" disabled>
                   Select a stock entry
@@ -790,6 +820,14 @@ export default function SaleForm({
               </select>
             </div>
           </div>
+
+          {isStockLocked && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800" role="status">
+              {isSoleWeightOutOfStock
+                ? `${brand} doesn't have any ${isFilled ? "filled" : "empty"} stock for ${groupedProductOptions[0].displayLabel}.`
+                : `${brand} doesn't have any ${isFilled ? "filled" : "empty"} stock for any weight class.`}
+            </p>
+          )}
 
           {purchaseTank && !isNonTradeableCanister && (
             <div className="space-y-2">

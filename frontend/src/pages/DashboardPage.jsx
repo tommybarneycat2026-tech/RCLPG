@@ -33,7 +33,7 @@ function utilityHealth(stockQuantity) {
 // Collapsible amber reminder shared by the LPG and Utilities low stock lists.
 // items: [{ key, title, subtitle, healthIndicator, stockQuantity }]
 function LowStockReminder({ title, items, emptyMessage, loading = false }) {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(false);
   const outOfStockCount = items.filter((item) => item.healthIndicator === "Out of Stock").length;
   const lowStockCount = items.filter((item) => item.healthIndicator === "Low Stock").length;
 
@@ -146,6 +146,9 @@ export default function DashboardPage() {
   const [expenseEndDate, setExpenseEndDate] = useState("");
   const [expenseSingleDate, setExpenseSingleDate] = useState("");
   const [reportRefreshKey, setReportRefreshKey] = useState(0);
+  // Filters reported by the Sales Report section; the top summary cards follow them.
+  const [cardFilters, setCardFilters] = useState(null);
+  const [summaryCards, setSummaryCards] = useState(null);
   const isMobile = useIsMobile();
   const [mobileDetail, setMobileDetail] = useState(null);
 
@@ -186,6 +189,28 @@ export default function DashboardPage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const handleReportFiltersChange = useCallback((filters) => {
+    setCardFilters((current) =>
+      JSON.stringify(current) === JSON.stringify(filters) ? current : filters,
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!cardFilters) return undefined;
+    let cancelled = false;
+    api
+      .getSummaryCards(cardFilters)
+      .then((res) => {
+        if (!cancelled) setSummaryCards(res.data);
+      })
+      .catch((err) => {
+        if (!cancelled) showToast("Load Failed", err.message, "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cardFilters, reportRefreshKey, showToast]);
 
   const loadUtilities = useCallback(async () => {
     try {
@@ -434,31 +459,43 @@ export default function DashboardPage() {
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
             Total Items Sold
           </p>
-          <p className="text-2xl font-bold text-slate-900 mt-1">
-            {metrics?.totalItemsSold || 0} Items
-          </p>
+          {summaryCards ? (
+            <p className="text-2xl font-bold text-slate-900 mt-1">
+              {summaryCards.totalItemsSold || 0} Items
+            </p>
+          ) : (
+            <LoaderSkeleton width={110} height={28} className="mt-2" />
+          )}
         </article>
         <article className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
             Total Filled Stock
           </p>
-          <p className="text-2xl font-bold text-indigo-600 mt-1">
-            {metrics?.totalFilledStock || 0} Tanks
-          </p>
+          {summaryCards ? (
+            <p className="text-2xl font-bold text-indigo-600 mt-1">
+              {summaryCards.totalFilledStock || 0} Tanks
+            </p>
+          ) : (
+            <LoaderSkeleton width={110} height={28} className="mt-2" />
+          )}
         </article>
         <article className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
           <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">
             Total Empty Stock
           </p>
-          <p className="text-2xl font-bold text-slate-500 mt-1">
-            {metrics?.totalEmptyStock || 0} Cylinders
-          </p>
+          {summaryCards ? (
+            <p className="text-2xl font-bold text-slate-500 mt-1">
+              {summaryCards.totalEmptyStock || 0} Cylinders
+            </p>
+          ) : (
+            <LoaderSkeleton width={110} height={28} className="mt-2" />
+          )}
         </article>
       </div>
 
-      <BrandInventoryOverview refreshKey={reportRefreshKey} />
+      <BrandInventoryOverview refreshKey={reportRefreshKey} defaultExpanded={false} />
 
-      <UtilityInventoryOverview utilities={utilities} loading={utilitiesLoading} />
+      <UtilityInventoryOverview utilities={utilities} loading={utilitiesLoading} defaultExpanded={false} />
 
       <LowStockReminder title="LPG Stock Reminder" items={lowStockItems} />
 
@@ -507,7 +544,10 @@ export default function DashboardPage() {
         </button>
       </div>
 
-      {isAdministrator && <SalesReportSection refreshKey={reportRefreshKey} />}
+      <SalesReportSection
+        refreshKey={reportRefreshKey}
+        onFiltersChange={handleReportFiltersChange}
+      />
 
       <section className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 space-y-3">

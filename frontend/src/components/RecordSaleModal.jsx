@@ -166,6 +166,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
             submitLabel="Review & Save Sale"
             branches={availableBranches}
             selectedBranchId={isAdministrator ? selectedBranchId : staffBranchId}
+            hideOutOfStockWeights
           />
         )}
       </Modal>
