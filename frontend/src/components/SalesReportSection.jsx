@@ -240,8 +240,11 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
   onFiltersChangeRef.current = onFiltersChange;
   // Mobile shows only the filters and metric cards; charts are desktop-only.
   const isMobile = useIsMobile();
-  const showLpg = saleType !== "utility";
-  const showUtility = saleType !== "lpg";
+  // Staff see a fixed set of LPG + utility cards, so they always load both
+  // reports and never the chart data.
+  const isStaffView = !isAdministrator;
+  const showLpg = isStaffView || saleType !== "utility";
+  const showUtility = isStaffView || saleType !== "lpg";
 
   const loadReport = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -270,12 +273,12 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
         params.quickFilter = quickFilter;
       }
 
-      onFiltersChangeRef.current?.({ ...params, saleType });
+      onFiltersChangeRef.current?.({ ...params, saleType: isStaffView ? "all" : saleType });
 
       // Only request the data the selected Sale Type needs.
       const [reportRes, metricsRes, utilityRes] = await Promise.all([
         showLpg ? api.getSalesReport(params) : null,
-        showLpg && !isMobile ? api.getDailyMetrics(params) : null,
+        showLpg && !isMobile && !isStaffView ? api.getDailyMetrics(params) : null,
         showUtility ? api.getUtilitySalesReport(params) : null,
       ]);
 
@@ -294,7 +297,7 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
         setLoading(false);
       }
     }
-  }, [quickFilter, singleDate, dateRange, branchFilter, saleType, showLpg, showUtility, isMobile, showToast]);
+  }, [quickFilter, singleDate, dateRange, branchFilter, saleType, showLpg, showUtility, isMobile, isStaffView, showToast]);
 
   useEffect(() => {
     loadReport();
@@ -314,6 +317,22 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
   const utilityGrossProfit = Number(utilitySummary?.grossProfit ?? 0);
   const combinedRevenue = lpgRevenue + utilityRevenue;
   const combinedNetIncome = lpgNetIncome + utilityGrossProfit;
+  const totalTanksSold = (report?.productMix || []).reduce(
+    (sum, item) => sum + Number(item.unitsSold || 0),
+    0,
+  );
+  // Staff view: items sold per brand + weight, as a share of all tanks sold.
+  const brandWeightDistribution = (report?.productMix || [])
+    .filter((item) => Number(item.unitsSold || 0) > 0)
+    .map((item) => ({
+      key: `${item.brand || "unknown"}-${item.weightClass ?? item.weight_class}`,
+      label: formatProductMixLabel(item),
+      unitsSold: Number(item.unitsSold || 0),
+      percentage: totalTanksSold > 0
+        ? Number(((Number(item.unitsSold || 0) / totalTanksSold) * 100).toFixed(1))
+        : 0,
+    }))
+    .sort((a, b) => b.unitsSold - a.unitsSold || a.label.localeCompare(b.label));
 
   return (
     <section
@@ -367,12 +386,15 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
             ]}
           />
         )}
-        <Select
-          label="Sale Type"
-          value={saleType}
-          onChange={(v) => setSaleType(v || "all")}
-          data={SALE_TYPE_OPTIONS}
-        />
+        {/* Staff cards already split LPG and utility sales. */}
+        {!isStaffView && (
+          <Select
+            label="Sale Type"
+            value={saleType}
+            onChange={(v) => setSaleType(v || "all")}
+            data={SALE_TYPE_OPTIONS}
+          />
+        )}
         {quickFilter === "custom" && (
           <DatePickerInput
             type="range"
@@ -397,14 +419,53 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
 
       {loading && !hasLoaded ? (
         <CardGridSkeleton
-          count={isMobile ? 4 : 8}
+          count={isStaffView ? 6 : isMobile ? 4 : 8}
           lines={1}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
           label="Loading sales report"
         />
       ) : (
         <>
-          {saleType === "utility" ? (
+          {isStaffView ? (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+              <MetricCard
+                label="Total LPG Sales"
+                value={formatCurrency(lpgRevenue)}
+                icon={<GrossIncomeIcon />}
+                tone="text-emerald-600"
+              />
+              <MetricCard
+                label="Total Paid Credit"
+                value={formatCurrency(summary?.totalPaidCredit)}
+                icon={<CreditBalanceIcon />}
+                tone="text-yellow-600"
+              />
+              <MetricCard
+                label="Total Unpaid Credit"
+                value={formatCurrency(summary?.totalCreditBalance)}
+                icon={<CreditBalanceIcon />}
+                tone="text-violet-600"
+              />
+              <MetricCard
+                label="Total Utilities Sales"
+                value={formatCurrency(utilityRevenue)}
+                icon={<GrossIncomeIcon />}
+                tone="text-cyan-600"
+              />
+              <MetricCard
+                label="Total Expenses"
+                value={formatCurrency(summary?.totalExpenses)}
+                icon={<ExpensesIcon />}
+                tone="text-red-600"
+              />
+              <MetricCard
+                label="Total Tank Sold"
+                value={`${totalTanksSold} Tanks`}
+                icon={<OrdersIcon />}
+                tone="text-slate-700"
+              />
+            </SimpleGrid>
+          ) : saleType === "utility" ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
               <MetricCard
                 label="Total Sales Revenue"
@@ -487,7 +548,52 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
           </SimpleGrid>
           )}
 
-          {!isMobile && (
+          {isStaffView && (
+            <div>
+              <Title order={4} mb="md">
+                Brand &amp; Weight Sales Volume Distribution
+              </Title>
+              <Card withBorder padding="md" radius="md">
+                {brandWeightDistribution.length === 0 ? (
+                  <Text size="sm" c="dimmed">
+                    No sales data for the selected period.
+                  </Text>
+                ) : (
+                  <div className="space-y-4">
+                    {brandWeightDistribution.map((item, index) => (
+                      <div key={item.key} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-3 text-sm">
+                          <span className="font-bold text-slate-800">
+                            {item.label}
+                          </span>
+                          <span className="shrink-0 text-slate-500">
+                            {item.unitsSold} items ·{" "}
+                            <span className="font-bold text-slate-700">
+                              {item.percentage}%
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${BRAND_PALETTE[index % BRAND_PALETTE.length]}`}
+                            style={{ width: `${item.percentage}%` }}
+                            role="progressbar"
+                            aria-valuenow={item.percentage}
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-label={`${item.label} sales share`}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {/* Sales Trends and LPG Business Metrics are administrator-only. */}
+          {!isMobile && !isStaffView && (
           <>
           <div>
             <Title order={4} mb="md">
@@ -581,15 +687,7 @@ export default function SalesReportSection({ refreshKey = 0, onFiltersChange }) 
                     />
                     <YAxis />
                     <Tooltip
-                      formatter={(value, name) => {
-                        if (name === "grossIncome") return [formatCurrency(value), "Total Sales Revenue"];
-                        if (name === "expectedCreditIncome") return [formatCurrency(value), "Expected Credit Income"];
-                        if (name === "netIncome") return [formatCurrency(value), "Net Income (All Sales)"];
-                        if (name === "netIncomeFullyPaid")
-                          return [formatCurrency(value), "Net Income (Fully Paid Payment)"];
-                        if (name === "orders") return [value, "Orders"];
-                        return [value, name];
-                      }}
+                      formatter={(value) => formatCurrency(value)}
                       labelFormatter={(label) => formatDateLocale(label)}
                     />
                     <Legend itemSorter={null} />
