@@ -653,7 +653,7 @@ export async function buildSalesReportPdfBuffer(analytics, title, periodLabel, g
   return endPromise;
 }
 
-export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics = {}, { includeSummary = true } = {}) {
+export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics = {}, { includeSummaryTotals = true } = {}) {
   const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
   const chunks = [];
   const summary = analytics.summary || {};
@@ -790,7 +790,7 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
     doc.y = rowStartY + lineHeight;
   }
 
-  const shouldRenderSections = includeSummary && shouldRenderSalesLogSummarySections({
+  const shouldRenderSections = shouldRenderSalesLogSummarySections({
     summary,
     productMix,
     locationSummaryRows,
@@ -803,11 +803,12 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
 
     const sectionStartY = doc.y + 10;
     const summaryX = doc.page.margins.left;
-    const mixX = doc.page.margins.left + 340;
+    // Without Summary Totals, the mix block takes its place on the left.
+    const mixX = doc.page.margins.left + (includeSummaryTotals ? 340 : 0);
     const summaryWidth = 260;
     const mixWidth = 220;
 
-    if (summary && Object.keys(summary).length > 0) {
+    if (includeSummaryTotals && summary && Object.keys(summary).length > 0) {
       doc.font('Helvetica-Bold').fontSize(10);
       doc.text('Summary Totals', summaryX, sectionStartY, { width: summaryWidth });
 
@@ -1130,7 +1131,7 @@ async function buildTablePdfBuffer({ title, periodLabel, filterLabel, generatedB
 // Same style and layout as the Sales Log PDF (buildSalesLogPdfBuffer): plain
 // header, bold column headings, compact rows, then Summary Totals beside a
 // Utility Mix block.
-export async function buildUtilitySalesPdfBuffer(rows, title, periodLabel, generatedBy, filterLabel = '') {
+export async function buildUtilitySalesPdfBuffer(rows, title, periodLabel, generatedBy, filterLabel = '', { includeSummaryTotals = true } = {}) {
   const doc = new PDFDocument({ margin: 40, size: 'A4', layout: 'landscape' });
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
@@ -1236,25 +1237,28 @@ export async function buildUtilitySalesPdfBuffer(rows, title, periodLabel, gener
 
     const sectionStartY = doc.y + 10;
     const summaryX = doc.page.margins.left;
-    const mixX = doc.page.margins.left + 340;
+    // Without Summary Totals, the mix block takes its place on the left.
+    const mixX = doc.page.margins.left + (includeSummaryTotals ? 340 : 0);
     const summaryWidth = 260;
     const mixWidth = 220;
 
-    doc.font('Helvetica-Bold').fontSize(10);
-    doc.text('Summary Totals', summaryX, sectionStartY, { width: summaryWidth });
+    if (includeSummaryTotals) {
+      doc.font('Helvetica-Bold').fontSize(10);
+      doc.text('Summary Totals', summaryX, sectionStartY, { width: summaryWidth });
 
-    doc.font('Helvetica').fontSize(8.5);
-    const summaryItems = [
-      ['Total Utility Sales Revenue', formatPhpCurrency(totalAmount)],
-      ['Total Quantity Sold', String(totalQuantity)],
-      ['Total Transactions', String(rows.length)],
-    ];
-    let summaryY = sectionStartY + 18;
-    summaryItems.forEach(([label, value]) => {
-      doc.text(`${label}:`, summaryX, summaryY, { width: summaryWidth * 0.62 });
-      doc.text(String(value), summaryX + summaryWidth * 0.62, summaryY, { width: summaryWidth * 0.38, align: 'right' });
-      summaryY += 14;
-    });
+      doc.font('Helvetica').fontSize(8.5);
+      const summaryItems = [
+        ['Total Utility Sales Revenue', formatPhpCurrency(totalAmount)],
+        ['Total Quantity Sold', String(totalQuantity)],
+        ['Total Transactions', String(rows.length)],
+      ];
+      let summaryY = sectionStartY + 18;
+      summaryItems.forEach(([label, value]) => {
+        doc.text(`${label}:`, summaryX, summaryY, { width: summaryWidth * 0.62 });
+        doc.text(String(value), summaryX + summaryWidth * 0.62, summaryY, { width: summaryWidth * 0.38, align: 'right' });
+        summaryY += 14;
+      });
+    }
 
     if (utilityMix.length > 0) {
       const renderMixHeader = (titleY) => {

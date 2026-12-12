@@ -204,8 +204,8 @@ export const downloadSalesLog = [
         ? await salesService.getSalesLogPdfRows(exportPeriod, startDate, endDate, branchId)
         : await salesService.getReportRows(exportPeriod, startDate, endDate, branchId);
 
-    // Administrators and "All Branches" staff get the same full PDF:
-    // transaction list plus income and summary sections.
+    // Administrators and "All Branches" staff get the same PDF, except that
+    // the Summary Totals block is left out for staff.
     const analytics =
       format === 'pdf' || !format
         ? await salesService.getSalesReportAnalytics(exportPeriod, startDate, endDate, branchId)
@@ -220,7 +220,9 @@ export const downloadSalesLog = [
       branchId,
     });
     if (format === 'pdf' || !format) {
-      const buffer = await reportService.buildSalesLogPdfBuffer(rows, title, req.user?.name, analytics || {});
+      const buffer = await reportService.buildSalesLogPdfBuffer(rows, title, req.user?.name, analytics || {}, {
+        includeSummaryTotals: isAdministratorRole(req.user?.role),
+      });
       const filenameBase = `RCLPG_Sales_Log_${period}_${Date.now()}`;
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filenameBase}.pdf"`);

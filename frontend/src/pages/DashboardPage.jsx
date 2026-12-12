@@ -9,6 +9,7 @@ import LoaderSkeleton from "../components/ui/loaders-skeleton";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordUtilitySaleModal from "../components/RecordUtilitySaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
+import EditExpenseModal from "../components/EditExpenseModal";
 import SalesReportSection from "../components/SalesReportSection";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilityInventoryOverview from "../components/UtilityInventoryOverview";
@@ -303,16 +304,6 @@ export default function DashboardPage() {
     setReportRefreshKey((k) => k + 1);
   };
 
-  const openEditExpense = (item) => {
-    setEditingExpense(item);
-    setExpenseModalOpen(true);
-  };
-
-  const closeExpenseModal = () => {
-    setExpenseModalOpen(false);
-    setEditingExpense(null);
-  };
-
   const openExpenseDetails = (item) => {
     setMobileDetail({
       title: "Expense Details",
@@ -339,7 +330,7 @@ export default function DashboardPage() {
             type="button"
             onClick={() => {
               setMobileDetail(null);
-              openEditExpense(item);
+              setEditingExpense(item);
             }}
             className={detailEditButtonClass}
           >
@@ -919,9 +910,13 @@ export default function DashboardPage() {
       )}
       <RecordExpenseModal
         open={expenseModalOpen}
-        onClose={closeExpenseModal}
+        onClose={() => setExpenseModalOpen(false)}
         onSuccess={handleExpenseSuccess}
-        editingExpense={editingExpense}
+      />
+      <EditExpenseModal
+        expense={editingExpense}
+        onClose={() => setEditingExpense(null)}
+        onSuccess={handleExpenseSuccess}
       />
 
       {mobileDetail && (

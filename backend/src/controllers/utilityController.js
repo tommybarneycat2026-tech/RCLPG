@@ -4,6 +4,7 @@ import { broadcastRealtime } from "../utils/realtime.js";
 import { validate } from "../middleware/validate.js";
 import { EXPORT_PERIODS, describeExportPeriod } from "../utils/dateFilters.js";
 import { resolveExportBranchId } from "../utils/branchScope.js";
+import { isAdministratorRole } from "../utils/roles.js";
 import * as utilityService from "../services/utilityService.js";
 import * as reportService from "../services/reportService.js";
 import { logAudit, safeLookup, diffChanges, peso } from "../utils/auditLog.js";
@@ -177,6 +178,9 @@ export const downloadUtilitySales = [
       "RCLPG Utility Sales",
       describeExportPeriod(period, startDate, endDate),
       req.user?.name,
+      "",
+      // Summary Totals are shown to administrators only.
+      { includeSummaryTotals: isAdministratorRole(req.user?.role) },
     );
     logAudit(req, {
       module: "Report Download",

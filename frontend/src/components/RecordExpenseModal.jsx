@@ -4,7 +4,7 @@ import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import Modal from "./Modal";
-import { formatDateISO, formatDateLocale, todayInManila } from "../utils/dates";
+import { formatDateLocale, todayInManila } from "../utils/dates";
 import { ButtonLabel } from "./ui/ButtonSpinner";
 
 const DEFAULT_CATEGORIES = ["Truck Gas", "Motor Gas", "Foods", "Gas Refill"];
@@ -22,11 +22,9 @@ export default function RecordExpenseModal({
   open,
   onClose,
   onSuccess,
-  editingExpense = null,
 }) {
   const { showToast } = useToast();
   const { isAdministrator, branches, selectedBranchId } = useAuth();
-  const isEditing = Boolean(editingExpense);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [expense, setExpense] = useState("");
   const [amount, setAmount] = useState("");
@@ -37,10 +35,10 @@ export default function RecordExpenseModal({
 
   useEffect(() => {
     if (!open) return;
-    setExpense(editingExpense?.expenses || "");
-    setAmount(editingExpense ? String(editingExpense.amount) : "");
-    setExpenseDate(formatDateISO(editingExpense?.date) || todayInManila());
-    setBranchId(editingExpense?.branch_id || selectedBranchId || "");
+    setExpense("");
+    setAmount("");
+    setExpenseDate(todayInManila());
+    setBranchId(selectedBranchId || "");
     setConfirmData(null);
     api
       .getExpenseCategories()
@@ -48,7 +46,7 @@ export default function RecordExpenseModal({
         setCategories(res.data?.length ? res.data : DEFAULT_CATEGORIES),
       )
       .catch(() => setCategories(DEFAULT_CATEGORIES));
-  }, [open, editingExpense, selectedBranchId]);
+  }, [open, selectedBranchId]);
 
   const handleReview = (e) => {
     e.preventDefault();
@@ -92,19 +90,11 @@ export default function RecordExpenseModal({
     if (!confirmData) return;
     try {
       setSaving(true);
-      if (isEditing) {
-        await api.updateExpense(editingExpense.expenses_id, confirmData);
-        showToast(
-          "Expense Updated",
-          "The expense has been updated successfully.",
-        );
-      } else {
-        await api.createExpense(confirmData);
-        showToast(
-          "Expense Saved",
-          "The expense has been recorded successfully.",
-        );
-      }
+      await api.createExpense(confirmData);
+      showToast(
+        "Expense Saved",
+        "The expense has been recorded successfully.",
+      );
       setConfirmData(null);
       onClose();
       onSuccess?.();
@@ -120,7 +110,7 @@ export default function RecordExpenseModal({
   return (
     <>
       <Modal
-        title={isEditing ? "Edit Expense" : "Add Expense"}
+        title="Add Expense"
         onClose={onClose}
       >
         <form onSubmit={handleReview} className="space-y-4">
@@ -235,7 +225,7 @@ export default function RecordExpenseModal({
 
       {confirmData && (
         <Modal
-          title={isEditing ? "Confirm Expense Update" : "Confirm Expense"}
+          title="Confirm Expense"
           onClose={() => setConfirmData(null)}
           footer={
             <>

@@ -9,6 +9,7 @@ import { ButtonLabel, PaginationButton } from "../components/ui/ButtonSpinner";
 import SaleForm from "../components/SaleForm";
 import RecordSaleModal from "../components/RecordSaleModal";
 import RecordExpenseModal from "../components/RecordExpenseModal";
+import EditExpenseModal from "../components/EditExpenseModal";
 import DownloadSalesLogModal from "../components/DownloadSalesLogModal";
 import DownloadPeriodModal from "../components/DownloadPeriodModal";
 import DownloadCustomerListModal from "../components/DownloadCustomerListModal";
@@ -418,7 +419,6 @@ export default function SalesLogPage() {
   const openExpenseEditor = (expense) => {
     setExpenseDetailTarget(null);
     setExpenseEditTarget(expense);
-    setExpenseModalOpen(true);
   };
 
   const openSaleDetails = (sale) => {
@@ -481,11 +481,6 @@ export default function SalesLogPage() {
         </>
       ) : null,
     });
-  };
-
-  const closeExpenseModal = () => {
-    setExpenseModalOpen(false);
-    setExpenseEditTarget(null);
   };
 
   const filteredCustomers = useMemo(() => {
@@ -1072,10 +1067,7 @@ export default function SalesLogPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    setExpenseEditTarget(null);
-                    setExpenseModalOpen(true);
-                  }}
+                  onClick={() => setExpenseModalOpen(true)}
                   className="flex w-full shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-700 sm:w-auto"
                 >
                   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
@@ -1447,15 +1439,14 @@ export default function SalesLogPage() {
         <>
           <RecordExpenseModal
             open={expenseModalOpen}
-            onClose={closeExpenseModal}
-            onSuccess={() => {
-              closeExpenseModal();
-              loadExpenses();
-            }}
-            initialValues={expenseEditTarget ? {
-              ...expenseEditTarget,
-              date: expenseEditTarget.date ? formatDateISO(expenseEditTarget.date) : "",
-            } : null}
+            onClose={() => setExpenseModalOpen(false)}
+            onSuccess={loadExpenses}
+          />
+
+          <EditExpenseModal
+            expense={expenseEditTarget}
+            onClose={() => setExpenseEditTarget(null)}
+            onSuccess={loadExpenses}
           />
 
           {expenseDownloadOpen && (
