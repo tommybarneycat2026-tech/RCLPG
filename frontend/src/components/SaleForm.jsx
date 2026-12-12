@@ -74,6 +74,12 @@ export default function SaleForm({
   // Record New Sale only: hide weight classes with no stock. When the brand
   // has a single weight class and it is out of stock, lock the fields instead.
   hideOutOfStockWeights = false,
+  // Record New Sale only: offer the "Walk In Customer" mode, where every
+  // customer field (name, phone, type, location) is optional.
+  allowWalkIn = false,
+  // "All Branches" staff choose the sale's branch in the form; customers and
+  // stock entries then follow the chosen branch.
+  branchSelectable = false,
 }) {
   const { showToast } = useToast();
   const [mode, setMode] = useState(
@@ -124,8 +130,10 @@ export default function SaleForm({
   const branchProducts = useMemo(
     () => (branchId
       ? products.filter((p) => !p.branch_id || String(p.branch_id) === String(branchId))
-      : products),
-    [products, branchId],
+      // A selectable branch must be chosen before stock entries are offered,
+      // otherwise entries from every branch would be mixed together.
+      : (branchSelectable ? [] : products)),
+    [products, branchId, branchSelectable],
   );
 
   const filteredProducts = useMemo(() => {
@@ -233,8 +241,31 @@ export default function SaleForm({
 
   // A specific branch is selected when the prop is set and not "all"; the
   // customer dropdown then only lists that branch's customers.
-  const customerBranchFilter =
-    selectedBranchId && selectedBranchId !== "all" ? String(selectedBranchId) : "";
+  const customerBranchFilter = branchSelectable
+    ? (branchId ? String(branchId) : "")
+    : (selectedBranchId && selectedBranchId !== "all" ? String(selectedBranchId) : "");
+
+  // Branch to keep when switching customer mode: the branch chosen in the
+  // form when it is selectable, otherwise the switcher's branch.
+  const modeSwitchBranchId = branchSelectable
+    ? (branchId || selectedBranchId || "")
+    : (selectedBranchId || "");
+
+  const handleBranchSelect = (nextBranchId) => {
+    setBranchId(nextBranchId);
+    onBranchChange?.(nextBranchId);
+    // An existing customer belongs to one branch; drop it if it no longer matches.
+    if (mode === "existing" && customerId) {
+      const selected = customers.find((c) => c.customer_id === customerId);
+      if (selected && String(selected.branch_id || "") !== String(nextBranchId)) {
+        setCustomerId("");
+        setCustomerName("");
+        setPhoneNumber("");
+        setLocation("");
+        setLocationValue({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+      }
+    }
+  };
 
   // Searchable customer dropdown: filtered to the selected branch, deduped by
   // name (case-insensitive) within a branch so customers with multiple
@@ -382,7 +413,10 @@ export default function SaleForm({
       ? Number(base) + Number(emptyTankUnitPrice)
       : Number(base);
 
-    setUnitPrice(Number(nextUnitPrice));
+    // Round to centavos: summing filled + empty prices can produce values such
+    // as 1250.3000000000002, which fail the field's step="0.01" check and make
+    // the browser silently block the submit.
+    setUnitPrice(Math.round(Number(nextUnitPrice) * 100) / 100);
   }, [selectedProduct, priceType, purchaseTank, selectedEmptyTank, emptyTankUnitPrice]);
 
   useEffect(() => {
@@ -445,6 +479,7 @@ export default function SaleForm({
     }
     const hasAnyLocationCode = Boolean(locationValue.provinceCode || locationValue.municipalityCode || locationValue.barangayCode);
     const locationIsComplete = Boolean(locationValue.provinceCode && locationValue.municipalityCode && locationValue.barangayCode);
+    // Walk-in location is optional, but a partly filled location must be completed.
     if ((mode === "new" || hasAnyLocationCode) && !locationIsComplete) {
       showToast("Validation Error", "Province, city / municipality, and barangay are required.", "error");
       return;
@@ -465,15 +500,18 @@ export default function SaleForm({
 
     const effectivePurchaseTank = isNonTradeableCanister ? false : purchaseTank;
 
+    const isWalkIn = mode === "walkin";
+
     onSubmit({
+      walkIn: isWalkIn || undefined,
       customerId: mode === "existing" ? customerId : undefined,
-      customerName,
+      customerName: isWalkIn ? customerName.trim() : customerName,
       location: mode === "new" ? location : location,
       provinceCode: (mode === "new" || locationIsComplete) ? locationValue.provinceCode : undefined,
       municipalityCode: (mode === "new" || locationIsComplete) ? locationValue.municipalityCode : undefined,
       barangayCode: (mode === "new" || locationIsComplete) ? locationValue.barangayCode : undefined,
-      phoneNumber,
-      customer_type_id: mode === "new" ? customerTypeId : undefined,
+      phoneNumber: isWalkIn ? phoneNumber.trim() : phoneNumber,
+      customer_type_id: mode === "new" || isWalkIn ? customerTypeId || undefined : undefined,
       priceType,
       paymentMethod: showPaymentMethod ? paymentMethod : "Fully Paid",
       initialPayment:
@@ -494,8 +532,8 @@ export default function SaleForm({
       emptyTankUnitPrice: effectivePurchaseTank ? emptyTankUnitPrice : undefined,
       filledTankUnitPrice: effectivePurchaseTank ? filledTankUnitPrice : undefined,
       branchId,
-      customerType: mode === "new" ? customerType : undefined,
-      customerTypeId: mode === "new" ? customerTypeId : undefined,
+      customerType: mode === "new" || isWalkIn ? customerType : undefined,
+      customerTypeId: mode === "new" || isWalkIn ? customerTypeId || undefined : undefined,
     });
   };
 
@@ -523,7 +561,7 @@ export default function SaleForm({
               onChange={() => {
                 setMode("existing");
                 const selected = customers.find((customer) => customer.customer_id === customerId);
-                setBranchId(selected?.branch_id || "");
+                setBranchId(selected?.branch_id || (branchSelectable ? branchId : ""));
                 if (selected) {
                   setLocation(selected.location || "");
                   setLocationValue({
@@ -546,18 +584,60 @@ export default function SaleForm({
               checked={mode === "new"}
               onChange={() => {
                 setMode("new");
-                const nextBranchId = selectedBranchId || "";
+                const nextBranchId = modeSwitchBranchId;
                 setBranchId(nextBranchId);
                 onBranchChange?.(nextBranchId);
               }}
             />
             New Customer
           </label>
+          {allowWalkIn && (
+            <label className="inline-flex items-center gap-2 ml-4 text-sm">
+              <input
+                type="radio"
+                name="customerMode"
+                checked={mode === "walkin"}
+                onChange={() => {
+                  setMode("walkin");
+                  setCustomerId("");
+                  setCustomerName("");
+                  setPhoneNumber("");
+                  setCustomerTypeId("");
+                  setLocation("");
+                  setLocationValue({ provinceCode: "", municipalityCode: "", barangayCode: "" });
+                  const nextBranchId = modeSwitchBranchId;
+                  setBranchId(nextBranchId);
+                  onBranchChange?.(nextBranchId);
+                }}
+              />
+              Walk In Customer
+            </label>
+          )}
+          {mode === "walkin" && (
+            <p className="text-[11px] text-slate-500">
+              All customer details are optional for walk-in customers.
+            </p>
+          )}
         </fieldset>
 
         <div>
           <label htmlFor="sale-branch" className={modalLabelClass}>Branch</label>
-          {mode === "existing" ? (
+          {branchSelectable ? (
+            <select
+              id="sale-branch"
+              value={branchId}
+              onChange={(e) => handleBranchSelect(e.target.value)}
+              required
+              className={modalFieldClass}
+            >
+              <option value="">Select a branch</option>
+              {branches.map((branch) => (
+                <option key={branch.branch_id} value={branch.branch_id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+          ) : mode === "existing" ? (
             <input
               id="sale-branch"
               value={branches.find((branch) => branch.branch_id === branchId)?.name || customers.find((customer) => customer.customer_id === customerId)?.branch_name || ""}
@@ -609,30 +689,31 @@ export default function SaleForm({
                 htmlFor="customer-name"
                 className={modalLabelClass}
               >
-                Customer Name
+                Customer Name{mode === "walkin" && " (Optional)"}
               </label>
               <input
                 id="customer-name"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                required
+                required={mode === "new"}
+                placeholder={mode === "walkin" ? "Walk-in Customer" : undefined}
                 className={modalFieldClass}
               />
             </div>
           )}
-          {mode === "new" && (
+          {(mode === "new" || mode === "walkin") && (
             <div>
               <label htmlFor="customer-type" className={modalLabelClass}>
-                Customer Type
+                Customer Type{mode === "walkin" && " (Optional)"}
               </label>
               <select
                 id="customer-type"
                 value={customerTypeId}
                 onChange={(event) => setCustomerTypeId(event.target.value)}
-                required
+                required={mode === "new"}
                 className={modalFieldClass}
               >
-                <option value="">Select Customer Type</option>
+                <option value="">{mode === "walkin" ? "None" : "Select Customer Type"}</option>
                 {customerTypes.map((type) => (
                   <option key={type.customer_type_id} value={type.customer_type_id}>{type.name}</option>
                 ))}
@@ -644,7 +725,7 @@ export default function SaleForm({
               htmlFor="phone"
               className={modalLabelClass}
             >
-              Phone Number
+              Phone Number{mode === "walkin" && " (Optional)"}
             </label>
             <input
               id="phone"
@@ -659,6 +740,11 @@ export default function SaleForm({
 
         {mode === "new" ? (
           <LocationSelect value={locationValue} onChange={setLocationValue} />
+        ) : mode === "walkin" ? (
+          <div className="space-y-1">
+            <p className="text-xs font-bold uppercase text-slate-500">Location (Optional)</p>
+            <LocationSelect value={locationValue} onChange={setLocationValue} required={false} />
+          </div>
         ) : (
           <p className="text-sm text-slate-600">
             <strong>Current Location:</strong> {location || "-"}

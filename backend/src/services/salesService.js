@@ -676,20 +676,37 @@ export async function createSale(payload) {
         throw new AppError("Select a specific branch before recording a walk-in sale", 400);
       }
       effectiveBranchId = payload.branchId;
-      customer = await customerService.createCustomer(
-        {
-          name: payload.customerName,
-          location: payload.location,
-          phoneNumber: payload.phoneNumber,
-          provinceCode: payload.provinceCode,
-          municipalityCode: payload.municipalityCode,
-          barangayCode: payload.barangayCode,
-          streetAddress: payload.streetAddress,
-          customerTypeId: payload.customerTypeId,
-          branchId: effectiveBranchId,
-        },
-        client,
-      );
+      const hasWalkInDetails = [
+        payload.customerName,
+        payload.phoneNumber,
+        payload.customerTypeId,
+        payload.location,
+        payload.provinceCode,
+      ].some((value) => value != null && String(value).trim() !== '');
+
+      if (payload.walkIn && !hasWalkInDetails) {
+        // Walk-in with no details: reuse the branch's shared walk-in record.
+        customer = await customerService.getOrCreateWalkInCustomer(effectiveBranchId, client);
+      } else {
+        // Walk-in customers may leave any field blank, including the type.
+        customer = await customerService.createCustomer(
+          {
+            name: payload.walkIn
+              ? (payload.customerName?.trim() || customerService.WALK_IN_CUSTOMER_NAME)
+              : payload.customerName,
+            location: payload.location,
+            phoneNumber: payload.phoneNumber,
+            provinceCode: payload.provinceCode,
+            municipalityCode: payload.municipalityCode,
+            barangayCode: payload.barangayCode,
+            streetAddress: payload.streetAddress,
+            customerTypeId: payload.customerTypeId,
+            branchId: effectiveBranchId,
+          },
+          client,
+          { requireCustomerType: !payload.walkIn },
+        );
+      }
     }
 
     const submittedLocation = payload.location?.trim();

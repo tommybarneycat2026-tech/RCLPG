@@ -27,7 +27,7 @@ export const listSales = [
   q("page").optional().isInt({ min: 1 }),
   q("limit").optional().isInt({ min: 1, max: 100 }),
   q("todayOnly").optional().isIn(["true", "false"]),
-  q("dateFilter").optional().isISO8601(),
+  q("dateFilter").optional({ values: "falsy" }).isISO8601(),
   q("customerName").optional().isString(),
   q("productFilter").optional().isString(),
   q("paymentType").optional().isIn(["all", "fully_paid", "credit", "credit_payment"]),
@@ -69,14 +69,18 @@ export const createSale = [
   body("purchaseTank").optional().isBoolean(),
   body("is_purchased_tank").optional().isBoolean(),
   body("emptyTankProductId").optional({ values: "falsy" }).isString(),
-  body("customerId").optional().isUUID(),
+  body("customerId").optional({ values: "falsy" }).isUUID(),
   body("customer_type_id").optional({ values: "falsy" }).isUUID().withMessage("Invalid customer type"),
-  body("customerName")
-    .if(body("customerId").not().exists())
-    .notEmpty()
-    .withMessage("Customer name is required"),
+  body("walkIn").optional().isBoolean(),
+  // Walk-in customers may leave the name blank.
+  body("customerName").custom((value, { req }) => {
+    if (req.body.customerId || req.body.walkIn === true) return true;
+    if (!String(value ?? "").trim()) throw new Error("Customer name is required");
+    return true;
+  }),
   asyncHandler(async (req, res) => {
     const sale = await salesService.createSale({
+      walkIn: req.body.walkIn === true,
       customerId: req.body.customerId,
       customerName: req.body.customerName,
       location: req.body.location,
@@ -96,7 +100,9 @@ export const createSale = [
       purchaseTank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       is_purchased_tank: req.body.is_purchased_tank ?? req.body.purchaseTank ?? false,
       emptyTankProductId: req.body.emptyTankProductId,
-      branchId: isAdministratorRole(req.admin?.role)
+      // Administrators and "All Branches" staff choose the sale's branch;
+      // staff assigned to a branch always sell from it.
+      branchId: isAdministratorRole(req.admin?.role) || req.user?.allBranchAccess
         ? (req.body.branchId || req.user?.branchId || null)
         : (req.user?.branchId || null),
     });

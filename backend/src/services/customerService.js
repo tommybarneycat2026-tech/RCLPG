@@ -199,16 +199,50 @@ export async function getCustomerById(customerId, client = null, branchId = null
   return result.rows[0] || null;
 }
 
-export async function createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, client = null) {
+export const WALK_IN_CUSTOMER_NAME = 'Walk-in Customer';
+
+// Shared, detail-less walk-in customer for a branch. Reused by every walk-in
+// sale recorded without any customer details so the Customer List does not
+// fill up with blank records.
+export async function getOrCreateWalkInCustomer(branchId, client = null) {
+  if (!branchId) throw new AppError('Select a specific branch before recording a walk-in sale', 400);
+  const db = client || { query };
+  await getCustomerLocationColumns(db);
+  const existing = await db.query(
+    `SELECT customer_id, name, location,
+            ${customerLocationSelect('')},
+            phone_number, branch_id, customer_type_id,
+            created_at, is_archived, archived_at
+     FROM customers
+     WHERE branch_id = $1
+       AND name = $2
+       AND customer_type_id IS NULL
+       AND phone_number IS NULL
+       AND location IS NULL
+       AND is_archived = FALSE
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [branchId, WALK_IN_CUSTOMER_NAME],
+  );
+  if (existing.rows[0]) return { ...existing.rows[0], customer_type_name: null };
+
+  return createCustomer(
+    { name: WALK_IN_CUSTOMER_NAME, branchId },
+    client,
+    { requireCustomerType: false },
+  );
+}
+
+export async function createCustomer({ name, location, phoneNumber, branchId, provinceCode, municipalityCode, barangayCode, streetAddress, customerTypeId }, client = null, { requireCustomerType = true } = {}) {
   if (!branchId) throw new AppError('Select a specific branch before creating a customer', 400);
-  if (!customerTypeId) throw new AppError('Customer type is required', 400);
+  if (requireCustomerType && !customerTypeId) throw new AppError('Customer type is required', 400);
   const db = client || { query };
   await validateCustomerType(customerTypeId, db);
   const resolved = await resolveCustomerLocation({ provinceCode, municipalityCode, barangayCode, streetAddress }, db);
   const finalLocation = resolved ? resolved.location : (location?.trim() || null);
   const availableColumns = await getCustomerLocationColumns(db);
   const columns = ['name', 'location', 'phone_number', 'branch_id', 'customer_type_id'];
-  const values = [name.trim(), finalLocation, phoneNumber?.trim() || null, branchId, customerTypeId];
+  const values = [name.trim(), finalLocation, phoneNumber?.trim() || null, branchId, customerTypeId || null];
   if (resolved) {
     if (availableColumns.has('province_code')) { columns.push('province_code'); values.push(resolved.provinceCode); }
     if (availableColumns.has('municipality_code')) { columns.push('municipality_code'); values.push(resolved.municipalityCode); }

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { validate } from "../middleware/validate.js";
+import { withValidation } from "../middleware/validate.js";
 import { authenticate, requireAdministrator, requireAllBranchAccess } from "../middleware/auth.js";
 import * as dashboardController from "../controllers/dashboardController.js";
 
@@ -12,40 +12,35 @@ router.use(authenticate);
 // resolveExportBranchId: staff assigned to a branch only see that branch.
 // Sales Report downloads and the legacy generic export stay admin-only.
 router.get("/metrics", dashboardController.getMetrics);
-router.get("/summary-cards", ...dashboardController.getSummaryCards, validate);
-router.get("/sales-report", ...dashboardController.getSalesReport, validate);
-router.get("/daily-metrics", ...dashboardController.getDailyMetrics, validate);
-router.get("/utility-report", ...dashboardController.getUtilitySalesReport, validate);
+router.get("/summary-cards", ...withValidation(dashboardController.getSummaryCards));
+router.get("/sales-report", ...withValidation(dashboardController.getSalesReport));
+router.get("/daily-metrics", ...withValidation(dashboardController.getDailyMetrics));
+router.get("/utility-report", ...withValidation(dashboardController.getUtilitySalesReport));
 router.get(
   "/export",
   requireAdministrator,
-  ...dashboardController.exportReport,
-  validate,
+  ...withValidation(dashboardController.exportReport)
 );
 router.get(
   "/download-sales-report",
   requireAdministrator,
-  ...dashboardController.downloadSalesReport,
-  validate,
+  ...withValidation(dashboardController.downloadSalesReport)
 );
 router.get(
   "/download-sales-log",
   // "All Branches" staff may download the log too, without income summaries.
   requireAllBranchAccess,
-  ...dashboardController.downloadSalesLog,
-  validate,
+  ...withValidation(dashboardController.downloadSalesLog)
 );
 router.get(
   "/download-expense-log",
   requireAllBranchAccess,
-  ...dashboardController.downloadExpenseLog,
-  validate,
+  ...withValidation(dashboardController.downloadExpenseLog)
 );
 router.get(
   "/download-credit-log",
   requireAllBranchAccess,
-  ...dashboardController.downloadCreditLog,
-  validate,
+  ...withValidation(dashboardController.downloadCreditLog)
 );
 
 export default router;

@@ -28,11 +28,18 @@ export const listProducts = [
   q("stockTier").optional({ values: "falsy" }).isIn(["out", "low", "good"]),
   q("includeArchived").optional().isIn(["true", "false"]),
   q("allInstances").optional().isIn(["true", "false"]),
-  q("branchId").optional({ values: "falsy" }).isUUID(),
+  q("branchId")
+    .optional({ values: "falsy" })
+    .custom((value) => value === "all" || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))),
   asyncHandler(async (req, res) => {
     const isAdmin = isAdministratorRole(req.admin?.role);
-    const requestedBranchId = isAdmin && req.query.branchId ? req.query.branchId : null;
-    const branchId = requestedBranchId || (!isAdmin ? req.user?.branchId || null : null);
+    // Administrators and "All Branches" staff may pick a branch ('all' = every
+    // branch). Staff assigned to a branch are always scoped to it.
+    const canPickBranch = isAdmin || Boolean(req.user?.allBranchAccess);
+    const requestedBranchId = canPickBranch && req.query.branchId ? req.query.branchId : null;
+    const branchId = requestedBranchId
+      ? (requestedBranchId === "all" ? null : requestedBranchId)
+      : (!isAdmin ? req.user?.branchId || null : null);
     const products = await productService.listProducts({
       search: req.query.search || "",
       brand: req.query.brand || "",

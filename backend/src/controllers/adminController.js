@@ -35,8 +35,9 @@ const usernameValidation = body('username')
     return true;
   });
 
+// Profiles without an email send '' when saved; treat blank as not provided.
 const emailValidation = body('email')
-  .optional()
+  .optional({ values: 'falsy' })
   .trim()
   .isEmail()
   .withMessage('A valid email address is required')
@@ -67,7 +68,7 @@ export const updateOwnProfile = [
   body('name').optional().trim().notEmpty().withMessage('Full name cannot be empty'),
   usernameValidation,
   emailValidation,
-  body('phoneNumber').optional().isString(),
+  body('phoneNumber').optional({ values: 'falsy' }).isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Please select a valid branch'),
   asyncHandler(async (req, res) => {
@@ -99,7 +100,7 @@ export const updateUser = [
   body('name').optional().trim().notEmpty().withMessage('Full name cannot be empty'),
   usernameValidation,
   emailValidation,
-  body('phoneNumber').optional().isString(),
+  body('phoneNumber').optional({ values: 'falsy' }).isString(),
   body('password').optional().isLength({ min: 8 }).withMessage('Password must be at least 8 characters'),
   body('branchId').optional({ values: 'falsy' }).isUUID().withMessage('Please select a valid branch'),
   asyncHandler(async (req, res) => {

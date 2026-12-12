@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { validate } from "../middleware/validate.js";
+import { withValidation } from "../middleware/validate.js";
 import { authenticate, requireAdministrator } from "../middleware/auth.js";
 import * as salesController from "../controllers/salesController.js";
 
@@ -11,14 +11,13 @@ router.use(authenticate);
 // authenticated user (staff record/override sales as part of daily
 // operations). Deleting a sale permanently removes financial history and
 // is restricted to administrators.
-router.get("/", ...salesController.listSales, validate);
-router.post("/", ...salesController.createSale, validate);
-router.put("/:saleId", ...salesController.updateSale, validate);
+router.get("/", ...withValidation(salesController.listSales));
+router.post("/", ...withValidation(salesController.createSale));
+router.put("/:saleId", ...withValidation(salesController.updateSale));
 router.delete(
   "/:saleId",
   requireAdministrator,
-  ...salesController.deleteSale,
-  validate,
+  ...withValidation(salesController.deleteSale)
 );
 
 export default router;

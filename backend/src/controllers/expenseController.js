@@ -15,8 +15,8 @@ const EXPENSE_AUDIT_FIELDS = [
 export const listExpenses = [
   q("todayOnly").optional().isIn(["true", "false"]),
   q("quickFilter").optional().isString(),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("expense").optional().isString(),
   q("branchId").optional().isString(),
   q("page").optional().isInt({ min: 1 }),
@@ -48,8 +48,8 @@ export const createExpense = [
   body("amount")
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
-  body("date").optional().isISO8601().withMessage("Please enter a valid date"),
-  body("branchId").optional().isUUID().withMessage("Please select a valid branch"),
+  body("date").optional({ values: "falsy" }).isISO8601().withMessage("Please enter a valid date"),
+  body("branchId").optional({ values: "falsy" }).isUUID().withMessage("Please select a valid branch"),
   asyncHandler(async (req, res) => {
     const expense = await expenseService.createExpense({
       expenses: req.body.expenses,
@@ -73,7 +73,7 @@ export const createExpense = [
 ];
 
 export const updateExpense = [
-  param("expensesId").isInt().withMessage("This expense could not be found. Please refresh and try again."),
+  param("expensesId").custom((value) => /^\d+$/.test(String(value)) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))).withMessage("This expense could not be found. Please refresh and try again."),
   body("expenses")
     .optional()
     .trim()
@@ -83,8 +83,8 @@ export const updateExpense = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage("Amount must be a non-negative number"),
-  body("date").optional().isISO8601().withMessage("Please enter a valid date"),
-  body("branchId").optional().isUUID().withMessage("Please select a valid branch"),
+  body("date").optional({ values: "falsy" }).isISO8601().withMessage("Please enter a valid date"),
+  body("branchId").optional({ values: "falsy" }).isUUID().withMessage("Please select a valid branch"),
   asyncHandler(async (req, res) => {
     const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.updateExpense(req.params.expensesId, {
@@ -109,7 +109,7 @@ export const updateExpense = [
 ];
 
 export const deleteExpense = [
-  param("expensesId").isInt().withMessage("This expense could not be found. Please refresh and try again."),
+  param("expensesId").custom((value) => /^\d+$/.test(String(value)) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value))).withMessage("This expense could not be found. Please refresh and try again."),
   asyncHandler(async (req, res) => {
     const before = await safeLookup(() => expenseService.getExpenseById(req.params.expensesId));
     const expense = await expenseService.deleteExpense(req.params.expensesId);

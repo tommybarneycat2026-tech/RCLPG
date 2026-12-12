@@ -55,8 +55,8 @@ export const getSummaryCards = [
   q("quickFilter")
     .optional()
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   q("saleType").optional().isIn(["all", "lpg", "utility"]),
   asyncHandler(async (req, res) => {
@@ -90,8 +90,8 @@ export const exportReport = [
   q("period")
     .isIn(["current_day", "daily", "monthly", "yearly", "custom"])
     .withMessage("Please select a valid report period"),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   asyncHandler(async (req, res) => {
     const { format, period, startDate, endDate } = req.query;
     const rows = await salesService.getReportRows(period, startDate, endDate, req.user?.branchId || null);
@@ -139,8 +139,8 @@ export const getSalesReport = [
   q("quickFilter")
     .optional()
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   asyncHandler(async (req, res) => {
     const data = await salesService.getSalesReport({
@@ -157,8 +157,8 @@ export const getUtilitySalesReport = [
   q("quickFilter")
     .optional()
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   asyncHandler(async (req, res) => {
     const data = await utilityService.getUtilitySalesReport({
@@ -175,8 +175,8 @@ export const getDailyMetrics = [
   q("quickFilter")
     .optional()
     .isIn(["today", "week", "month", "year", "first_half", "second_half", "custom"]),
-  q("startDate").optional().isISO8601(),
-  q("endDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
+  q("endDate").optional({ values: "falsy" }).isISO8601(),
   q("branchId").optional({ values: "falsy" }).custom((value) => value === "all" || isUuid(value)),
   asyncHandler(async (req, res) => {
     const data = await salesService.getDailyMetrics({
@@ -192,7 +192,7 @@ export const getDailyMetrics = [
 export const downloadSalesLog = [
   q("period")
     .isIn(["today", "daily", "weekly", "monthly", "first_half", "second_half", "yearly", "single", "custom"]).withMessage("Please select a valid report period"),
-  q("startDate").optional().isISO8601(),
+  q("startDate").optional({ values: "falsy" }).isISO8601(),
   q("branchId").optional({ values: "falsy" }).isString(),
   asyncHandler(async (req, res) => {
     const { period, startDate, endDate, format } = req.query;
@@ -239,8 +239,8 @@ export const downloadSalesReport = [
   q('period')
     .isIn(['today', 'daily', 'weekly', 'monthly', 'first_half', 'second_half', 'yearly', 'custom'])
     .withMessage('Please select a valid report period'),
-  q('startDate').optional().isISO8601(),
-  q('endDate').optional().isISO8601(),
+  q('startDate').optional({ values: "falsy" }).isISO8601(),
+  q('endDate').optional({ values: "falsy" }).isISO8601(),
   asyncHandler(async (req, res) => {
     const { period, startDate, endDate, format } = req.query;
 
@@ -348,8 +348,8 @@ export const downloadExpenseLog = [
   q('period')
     .isIn(['today', 'daily', 'week', 'weekly', 'month', 'monthly', 'first_half', 'second_half', 'year', 'yearly', 'single', 'custom'])
     .withMessage('Please select a valid report period'),
-  q('startDate').optional().isISO8601(),
-  q('endDate').optional().isISO8601(),
+  q('startDate').optional({ values: "falsy" }).isISO8601(),
+  q('endDate').optional({ values: "falsy" }).isISO8601(),
   q('branchId').optional().isString(),
   q('expense').optional().isString(),
   asyncHandler(async (req, res) => {

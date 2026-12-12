@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { validate } from "../middleware/validate.js";
+import { withValidation } from "../middleware/validate.js";
 import { authenticate, requireAdministrator } from "../middleware/auth.js";
 import * as productController from "../controllers/productController.js";
 
@@ -9,18 +9,16 @@ router.use(authenticate);
 
 // Read access is available to every authenticated user (staff have
 // read-only access to the Inventory Catalog). Writes are admin-only.
-router.get("/", ...productController.listProducts, validate);
+router.get("/", ...withValidation(productController.listProducts));
 router.post(
   "/",
   requireAdministrator,
-  ...productController.createProduct,
-  validate,
+  ...withValidation(productController.createProduct)
 );
 router.put(
   "/:productId",
   requireAdministrator,
-  ...productController.updateProduct,
-  validate,
+  ...withValidation(productController.updateProduct)
 );
 router.patch(
   "/:productId/stock",
@@ -30,14 +28,12 @@ router.patch(
 router.patch(
   "/:productId/archive",
   requireAdministrator,
-  ...productController.archiveProduct,
-  validate,
+  ...withValidation(productController.archiveProduct)
 );
 router.delete(
   "/:productId",
   requireAdministrator,
-  ...productController.deleteProduct,
-  validate,
+  ...withValidation(productController.deleteProduct)
 );
 
 // Static endpoints

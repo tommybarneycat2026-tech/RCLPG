@@ -6,7 +6,11 @@ export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 
   const showToast = useCallback((title, message, type = 'success') => {
-    const id = crypto.randomUUID();
+    // crypto.randomUUID only exists in secure contexts (HTTPS / localhost);
+    // fall back so a toast never throws when the app is opened over plain HTTP.
+    const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setToasts((prev) => [...prev, { id, title, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -17,7 +21,8 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ showToast }}>
       {children}
       <div
-        className="fixed top-28 left-4 right-4 z-50 space-y-2 pointer-events-none sm:left-auto sm:w-full sm:max-w-sm"
+        // Above modal overlays (z-[100]) so errors raised inside a modal are visible.
+        className="fixed top-28 left-4 right-4 z-[200] space-y-2 pointer-events-none sm:left-auto sm:w-full sm:max-w-sm"
         aria-live="polite"
         aria-atomic="true"
       >

@@ -65,3 +65,12 @@ export function validate(req, _res, next) {
   }
   next();
 }
+
+// Controllers are arrays of [...validators, handler]. Insert `validate` right
+// before the final handler so validation errors stop the request before the
+// handler runs (appending it after the handler never blocks anything).
+export function withValidation(controller) {
+  const steps = [...controller];
+  const handler = steps.pop();
+  return [...steps, validate, handler];
+}

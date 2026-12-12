@@ -42,7 +42,7 @@ export const listUtilities = [
 ];
 
 export const createUtility = [
-  body("utilityId").optional().isUUID(),
+  body("utilityId").optional({ values: "falsy" }).isUUID(),
   body("name").optional().trim(),
   body("stockQuantity").isInt({ min: 0 }),
   body("originalPrice").isFloat({ min: 0 }),
@@ -195,7 +195,7 @@ export const createUtilitySale = [
   body("utilityId").isUUID(),
   body("quantity").isInt({ min: 1 }),
   body("unitPrice").isFloat({ min: 0 }),
-  body("customerId").optional().isUUID(),
+  body("customerId").optional({ values: "falsy" }).isUUID(),
   body("customerName").optional().trim(),
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {
@@ -219,7 +219,7 @@ export const updateUtilitySale = [
   body("utilityId").isUUID(),
   body("quantity").isInt({ min: 1 }),
   body("unitPrice").isFloat({ min: 0 }),
-  body("customerId").optional().isUUID(),
+  body("customerId").optional({ values: "falsy" }).isUUID(),
   body("customerName").optional().trim(),
   body("branchId").optional({ values: "falsy" }).isUUID(),
   asyncHandler(async (req, res) => {

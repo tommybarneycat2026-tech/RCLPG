@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
@@ -16,24 +16,31 @@ function productLabel(product) {
 
 export default function RecordSaleModal({ open, onClose, onSuccess }) {
   const { showToast } = useToast();
-  const { branches, selectedBranchId, isAdministrator, staffBranchId } = useAuth();
+  const { branches, selectedBranchId, isAdministrator, staffBranchId, hasAllBranchAccess } = useAuth();
   const [products, setProducts] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [customerTypes, setCustomerTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [confirmSale, setConfirmSale] = useState(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       const [productsRes, customersRes, customerTypesRes] = await Promise.all([
-        api.getProducts({ allInstances: "true" }),
+        // "All Branches" staff pick the branch inside the form, so load every
+        // branch's stock and customers and let the form filter them.
+        api.getProducts(
+          hasAllBranchAccess ? { allInstances: "true", branchId: "all" } : { allInstances: "true" },
+        ),
         // Admins see every branch's customers unless a branch is requested.
         api.getCustomers(
-          isAdministrator && selectedBranchId && selectedBranchId !== "all"
-            ? { branchId: selectedBranchId }
-            : {},
+          hasAllBranchAccess
+            ? { branchId: "all" }
+            : isAdministrator && selectedBranchId && selectedBranchId !== "all"
+              ? { branchId: selectedBranchId }
+              : {},
         ),
         api.getCustomerTypes(),
       ]);
@@ -47,7 +54,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     }
     // selectedBranchId scopes the API requests (X-Branch-Id), so reload the
     // products and customers whenever the branch is switched.
-  }, [showToast, selectedBranchId, isAdministrator]);
+  }, [showToast, selectedBranchId, isAdministrator, hasAllBranchAccess]);
 
   useEffect(() => {
     if (open) loadData();
@@ -93,7 +100,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
     };
   }, [open, isAdministrator, staffBranchId]);
 
-  const availableBranches = isAdministrator
+  const availableBranches = isAdministrator || hasAllBranchAccess
     ? branches
     : (staffBranchId ? [{ branch_id: staffBranchId, name: staffBranchName || "Assigned Branch" }] : []);
 
@@ -103,6 +110,15 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
   );
 
   const handleSaveRequest = (payload) => {
+    try {
+      openSaleReview(payload);
+    } catch (err) {
+      // Never fail silently: surface unexpected errors from the review step.
+      showToast("Review Failed", err?.message || "Could not prepare the sale for review.", "error");
+    }
+  };
+
+  const openSaleReview = (payload) => {
     const product = products.find((p) => p.product_id === payload.productId);
     const customer = payload.customerId
       ? customers.find((c) => c.customer_id === payload.customerId)
@@ -120,7 +136,7 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
       productLabel: product
         ? `${product.brand} (${productLabel(product)})`
         : payload.productId,
-      customerName: customer?.name || payload.customerName,
+      customerName: customer?.name || payload.customerName || (payload.walkIn ? "Walk-in Customer" : ""),
       location: payload.location,
       phoneNumber: customer?.phone_number || payload.phoneNumber,
       branchId: associatedBranchId || null,
@@ -130,19 +146,26 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
   };
 
   const commitSale = async () => {
-    if (!confirmSale) return;
+    // Ignore repeat clicks while a save is in flight (prevents duplicate sales).
+    if (!confirmSale || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    let saved = false;
     try {
-      setSaving(true);
       await api.createSale(confirmSale);
-      showToast("Transaction Logged", "Sale saved and inventory updated.");
-      setConfirmSale(null);
-      onClose();
-      onSuccess?.();
+      saved = true;
     } catch (err) {
-      showToast("Save Failed", err.message, "error");
+      showToast("Save Failed", err?.message || "The sale could not be saved. Please try again.", "error");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
+    if (!saved) return;
+    // The sale is stored; close the modal even if a later UI step throws.
+    setConfirmSale(null);
+    onClose();
+    showToast("Transaction Logged", "Sale saved and inventory updated.");
+    onSuccess?.();
   };
 
   if (!open) return null;
@@ -167,6 +190,8 @@ export default function RecordSaleModal({ open, onClose, onSuccess }) {
             branches={availableBranches}
             selectedBranchId={isAdministrator ? selectedBranchId : staffBranchId}
             hideOutOfStockWeights
+            allowWalkIn
+            branchSelectable={hasAllBranchAccess}
           />
         )}
       </Modal>
