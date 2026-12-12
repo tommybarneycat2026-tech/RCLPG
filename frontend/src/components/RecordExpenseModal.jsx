@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Autocomplete } from "@mantine/core";
 import { api, formatCurrency } from "../api/client";
 import { useToast } from "../context/ToastContext";
 import { useAuth } from "../context/AuthContext";
 import Modal from "./Modal";
-import { formatDateLocale, todayInManila } from "../utils/dates";
+import { formatDateISO, formatDateLocale, todayInManila } from "../utils/dates";
 import { ButtonLabel } from "./ui/ButtonSpinner";
 
 const DEFAULT_CATEGORIES = ["Truck Gas", "Motor Gas", "Foods", "Gas Refill"];
@@ -33,15 +33,13 @@ export default function RecordExpenseModal({
   const [confirmData, setConfirmData] = useState(null);
   const [saving, setSaving] = useState(false);
   const [branchId, setBranchId] = useState(selectedBranchId || "");
-  const expenseDate = useMemo(
-    () => (isEditing ? editingExpense.date : todayInManila()),
-    [open, isEditing, editingExpense],
-  );
+  const [expenseDate, setExpenseDate] = useState(todayInManila);
 
   useEffect(() => {
     if (!open) return;
     setExpense(editingExpense?.expenses || "");
     setAmount(editingExpense ? String(editingExpense.amount) : "");
+    setExpenseDate(formatDateISO(editingExpense?.date) || todayInManila());
     setBranchId(editingExpense?.branch_id || selectedBranchId || "");
     setConfirmData(null);
     api
@@ -71,6 +69,10 @@ export default function RecordExpenseModal({
         "Please enter a valid non-negative amount.",
         "error",
       );
+      return;
+    }
+    if (!expenseDate) {
+      showToast("Validation Error", "Please select a date.", "error");
       return;
     }
     if (isAdministrator && !branchId) {
@@ -167,13 +169,25 @@ export default function RecordExpenseModal({
             >
               Date
             </label>
-            <input
-              id="expense-date"
-              type="text"
-              value={formatDateLocale(expenseDate)}
-              readOnly
-              className="w-full text-sm p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 cursor-not-allowed"
-            />
+            {isAdministrator ? (
+              <input
+                id="expense-date"
+                type="date"
+                value={expenseDate}
+                max={todayInManila()}
+                onChange={(e) => setExpenseDate(e.target.value)}
+                className="w-full text-sm p-2.5 border border-slate-200 rounded-xl"
+                required
+              />
+            ) : (
+              <input
+                id="expense-date"
+                type="text"
+                value={formatDateLocale(expenseDate)}
+                readOnly
+                className="w-full text-sm p-2.5 border border-slate-200 rounded-xl bg-slate-50 text-slate-600 cursor-not-allowed"
+              />
+            )}
           </div>
 
           {isAdministrator && (

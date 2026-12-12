@@ -54,7 +54,8 @@ export const createExpense = [
     const expense = await expenseService.createExpense({
       expenses: req.body.expenses,
       amount: req.body.amount,
-      date: req.body.date,
+      // Only administrators may choose the date; staff expenses are always dated today (Manila).
+      date: isAdministratorRole(req.admin?.role) ? req.body.date : undefined,
       branchId: isAdministratorRole(req.admin?.role)
         ? (req.body.branchId || null)
         : (req.user?.branchId || null),
