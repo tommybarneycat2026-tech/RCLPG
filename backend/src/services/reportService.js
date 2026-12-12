@@ -743,11 +743,6 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
   renderTableHeader();
 
   for (const row of rows) {
-    if (doc.y > doc.page.height - doc.page.margins.bottom - 80) {
-      doc.addPage();
-      renderTableHeader();
-    }
-
     const isPayment = row.entry_type === 'payment';
     const formattedDate = new Date(row.log_date || row.date_paid || row.date_created).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' });
     const productSpec = `${row.weight_class != null && row.weight_class !== '' ? formatWeightLabel(row.weight_class) : ''} - ${row.brand || ''}`.trim();
@@ -776,18 +771,28 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
       balancePaid,
     ];
 
+    // Row height follows the tallest wrapped cell (12pt minimum) so long names
+    // never overlap the next row.
+    const rowHeight = Math.max(
+      12,
+      ...vals.map((v, i) => doc.heightOfString(String(v), { width: colWidths[i] - 4 }) + 2),
+    );
+    if (doc.y + Math.max(80, rowHeight) > doc.page.height - doc.page.margins.bottom) {
+      doc.addPage();
+      renderTableHeader();
+    }
+
     const rowStartY = doc.y;
     let x = doc.page.margins.left;
     vals.forEach((v, i) => {
       doc.text(v, x, rowStartY, {
-        width: colWidths[i],
+        width: colWidths[i] - 4,
         align: 'left',
       });
       x += colWidths[i];
     });
 
-    const lineHeight = 12;
-    doc.y = rowStartY + lineHeight;
+    doc.y = rowStartY + rowHeight;
   }
 
   const shouldRenderSections = shouldRenderSalesLogSummarySections({
@@ -866,58 +871,58 @@ export async function buildSalesLogPdfBuffer(rows, title, generatedBy, analytics
     if (locationSummaryRows.length > 0) {
       doc.addPage(); // force Location Summary to start on the next page
 
-      const locationSectionStartY = doc.page.margins.top + 20;
       const locationX = doc.page.margins.left;
-      const locationWidth = availableWidth;
-      const locationColWidth = locationWidth * 0.15;
-      const customerColWidth = locationWidth * 0.10;
-      const unitsColWidth = locationWidth * 0.25;
-      const locationRowHeight = 12;
+      const locationColWidth = availableWidth * 0.5;
+      const customerColWidth = availableWidth * 0.12;
+      const unitsColWidth = availableWidth * 0.15;
+      const customerX = locationX + locationColWidth;
+      const unitsX = customerX + customerColWidth;
+      const locationTextWidth = locationColWidth - 10; // gap before the Customers column
+      const locationRowGap = 4;
+      const locationBottomLimit = doc.page.height - doc.page.margins.bottom;
 
-      const renderLocationSummaryHeader = (titleY = locationSectionStartY) => {
+      // Draws the section title and column headings; returns the first row's Y.
+      const renderLocationSummaryHeader = () => {
+        const titleY = doc.page.margins.top + 20;
         doc.font('Helvetica-Bold').fontSize(10);
-        doc.text('Location Summary', locationX, titleY, { width: locationWidth });
+        doc.text('Location Summary', locationX, titleY, { width: availableWidth });
 
-        doc.font('Helvetica-Bold').fontSize(8);
-        doc.text('Location', locationX, titleY + 18, { width: locationColWidth });
-        doc.text('Customers', locationX + locationColWidth, titleY + 18, { width: customerColWidth, align: 'center' });
-        doc.text('LPG Units Sold', locationX + locationColWidth + 5, titleY + 18, { width: unitsColWidth, align: 'right' });
+        doc.fontSize(8);
+        doc.text('Location', locationX, titleY + 18, { width: locationTextWidth });
+        doc.text('Customers', customerX, titleY + 18, { width: customerColWidth, align: 'center' });
+        doc.text('LPG Units Sold', unitsX, titleY + 18, { width: unitsColWidth, align: 'right' });
 
         doc.font('Helvetica').fontSize(8);
+        return titleY + 32;
       };
 
-      renderLocationSummaryHeader();
-
-      let locationY = locationSectionStartY + 32;
+      let locationY = renderLocationSummaryHeader();
       for (const item of locationSummaryRows) {
-        const rowFits = locationY + locationRowHeight <= doc.page.height - doc.page.margins.bottom;
-        if (!rowFits) {
+        // Row height follows the wrapped location text so long addresses never
+        // overlap the next row or spill past the bottom of the page.
+        const locationText = String(item.location);
+        const textHeight = doc.heightOfString(locationText, { width: locationTextWidth });
+        if (locationY + textHeight > locationBottomLimit) {
           doc.addPage();
-          renderLocationSummaryHeader(doc.page.margins.top + 20);
-          locationY = doc.page.margins.top + 20 + 32;
+          locationY = renderLocationSummaryHeader();
         }
 
-        const unitsSold = Number(item.unitsSold ?? 0);
-        const customerCount = Number(item.customerCount ?? 0);
+        doc.text(locationText, locationX, locationY, { width: locationTextWidth });
+        doc.text(String(Number(item.customerCount ?? 0)), customerX, locationY, { width: customerColWidth, align: 'center' });
+        doc.text(String(Number(item.unitsSold ?? 0)), unitsX, locationY, { width: unitsColWidth, align: 'right' });
+        locationY += textHeight + locationRowGap;
+      }
 
-        doc.text(String(item.location), locationX, locationY, { width: locationColWidth });
-        doc.text(String(customerCount), locationX + locationColWidth, locationY, { width: customerColWidth, align: 'center' });
-        doc.text(String(unitsSold), locationX + locationColWidth + 5, locationY, { width: unitsColWidth, align: 'right' });
-        locationY += locationRowHeight;
+      if (locationY + 16 > locationBottomLimit) {
+        doc.addPage();
+        locationY = renderLocationSummaryHeader();
       }
 
       const totalY = locationY + 4;
-      const totalRowsNeedPage = totalY + 12 > doc.page.height - doc.page.margins.bottom;
-      if (totalRowsNeedPage) {
-        doc.addPage();
-        renderLocationSummaryHeader(doc.page.margins.top + 20);
-        locationY = doc.page.margins.top + 20 + 32;
-      }
-
       doc.font('Helvetica-Bold').fontSize(8);
-      doc.text('Total Customers', locationX, totalY, { width: locationColWidth });
-      doc.text(String(totalLocationCustomerCount), locationX + locationColWidth, totalY, { width: customerColWidth, align: 'center' });
-      doc.text(String(totalLocationUnitsSold), locationX + locationColWidth + 5, totalY, { width: unitsColWidth, align: 'right' });
+      doc.text('Total Customers', locationX, totalY, { width: locationTextWidth });
+      doc.text(String(totalLocationCustomerCount), customerX, totalY, { width: customerColWidth, align: 'center' });
+      doc.text(String(totalLocationUnitsSold), unitsX, totalY, { width: unitsColWidth, align: 'right' });
     }
   }
 
