@@ -220,6 +220,8 @@ export const api = {
     request("/products", { method: "POST", body: JSON.stringify(body) }),
   addProductStock: (productId, body) =>
     request(`/products/${productId}/stock`, { method: "PATCH", body: JSON.stringify(body) }),
+  transferProductStock: (productId, body) =>
+    request(`/products/${productId}/transfer`, { method: "POST", body: JSON.stringify(body) }),
   archiveProduct: (productId, body = {}) =>
     request(`/products/${productId}/archive`, { method: "PATCH", body: JSON.stringify(body) }),
   updateProduct: (productId, body) =>
@@ -366,6 +368,7 @@ export const api = {
   updateUtility: (utilityId, body) => request(`/utilities/${utilityId}`, { method: "PUT", body: JSON.stringify(body) }),
   archiveUtility: (utilityId) => request(`/utilities/${utilityId}`, { method: "DELETE" }),
   addUtilityStock: (utilityId, body) => request(`/utilities/${utilityId}/stock`, { method: "PATCH", body: JSON.stringify(body) }),
+  transferUtilityStock: (utilityId, body) => request(`/utilities/${utilityId}/transfer`, { method: "POST", body: JSON.stringify(body) }),
   getUtilitySales: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/utilities/sales${qs ? `?${qs}` : ""}`);

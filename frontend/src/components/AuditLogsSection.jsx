@@ -29,7 +29,7 @@ const DEFAULT_MODULES = [
   'Sign-in',
   'Audit Log',
 ];
-const DEFAULT_ACTIONS = ['Create', 'Update', 'Delete', 'Archive', 'Add Stock', 'Download', 'Sign In', 'Failed Sign In'];
+const DEFAULT_ACTIONS = ['Create', 'Update', 'Delete', 'Archive', 'Add Stock', 'Transfer Stock', 'Download', 'Sign In', 'Failed Sign In'];
 
 const ACTION_STYLES = {
   Create: 'bg-green-50 text-green-700',
@@ -37,6 +37,7 @@ const ACTION_STYLES = {
   Delete: 'bg-red-50 text-red-700',
   Archive: 'bg-amber-50 text-amber-700',
   'Add Stock': 'bg-teal-50 text-teal-700',
+  'Transfer Stock': 'bg-indigo-50 text-indigo-700',
   Download: 'bg-violet-50 text-violet-700',
   'Sign In': 'bg-sky-50 text-sky-700',
   'Failed Sign In': 'bg-rose-100 text-rose-700',

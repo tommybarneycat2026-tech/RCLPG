@@ -10,6 +10,7 @@ router.get("/", ...withValidation(utilityController.listUtilities));
 router.post("/", requireAdministrator, ...withValidation(utilityController.createUtility));
 router.put("/:utilityId", requireAdministrator, ...withValidation(utilityController.updateUtility));
 router.patch("/:utilityId/stock", requireAdministrator, ...utilityController.addUtilityStock);
+router.post("/:utilityId/transfer", requireAdministrator, ...utilityController.transferUtilityStock);
 router.delete("/:utilityId", requireAdministrator, ...withValidation(utilityController.archiveUtility));
 
 router.get("/sales", ...withValidation(utilityController.listUtilitySales));

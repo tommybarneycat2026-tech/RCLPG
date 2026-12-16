@@ -170,6 +170,53 @@ export const addStock = [
   }),
 ];
 
+export const transferStock = [
+  param("productId").notEmpty(),
+  body("quantity").isInt({ min: 1 }).withMessage("Quantity must be a whole number of at least 1"),
+  body("fromBranchId").isUUID().withMessage("Select a source branch"),
+  body("toBranchId").isUUID().withMessage("Select a destination branch"),
+  validate,
+  asyncHandler(async (req, res) => {
+    const { fromBranchId, toBranchId } = req.body;
+    const result = await productService.transferProductStock(
+      req.params.productId,
+      req.body.quantity,
+      fromBranchId,
+      toBranchId,
+    );
+    const { fromProduct, toProduct, quantity, sourcePreviousStock, destinationPreviousStock } = result;
+    const fromName = fromProduct?.branch_name || "source branch";
+    const toName = toProduct?.branch_name || "destination branch";
+    const description = `Transferred ${quantity} stock of ${productLabel(fromProduct)} from ${fromName} to ${toName}`;
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Transfer Stock",
+      entityId: req.params.productId,
+      branchId: fromBranchId,
+      description: `${description} (${fromName}: ${sourcePreviousStock} → ${fromProduct?.stock_quantity})`,
+      details: {
+        changes: [{ field: "Stock", from: sourcePreviousStock, to: fromProduct?.stock_quantity }],
+        transferredQuantity: quantity,
+        toBranchId,
+      },
+    });
+    logAudit(req, {
+      module: "LPG Inventory",
+      action: "Transfer Stock",
+      entityId: toProduct?.product_id,
+      branchId: toBranchId,
+      description: `${description} (${toName}: ${destinationPreviousStock} → ${toProduct?.stock_quantity})`,
+      details: {
+        changes: [{ field: "Stock", from: destinationPreviousStock, to: toProduct?.stock_quantity }],
+        transferredQuantity: quantity,
+        fromBranchId,
+      },
+    });
+    broadcastRealtime("inventory:changed", { action: "stock-transferred", resource: "product", product: toProduct });
+    res.json({ success: true, data: { from: fromProduct, to: toProduct, quantity } });
+  }),
+];
+
 export const archiveProduct = [
   param("productId").notEmpty(),
   body("branchId").optional({ values: "falsy" }).isUUID(),

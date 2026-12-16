@@ -115,6 +115,48 @@ export const addUtilityStock = [
   }),
 ];
 
+export const transferUtilityStock = [
+  param("utilityId").isUUID(),
+  body("quantity").isInt({ min: 1 }).withMessage("Quantity must be a whole number of at least 1"),
+  body("fromBranchId").isUUID().withMessage("Select a source branch"),
+  body("toBranchId").isUUID().withMessage("Select a destination branch"),
+  validate,
+  asyncHandler(async (req, res) => {
+    const { fromBranchId, toBranchId } = req.body;
+    const { fromUtility, toUtility, quantity, sourcePreviousStock, destinationPreviousStock } =
+      await utilityService.transferUtilityStock(req.params.utilityId, req.body.quantity, fromBranchId, toBranchId);
+    const fromName = fromUtility?.branch_name || "source branch";
+    const toName = toUtility?.branch_name || "destination branch";
+    const description = `Transferred ${quantity} stock of utility "${fromUtility?.name}" from ${fromName} to ${toName}`;
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Transfer Stock",
+      entityId: req.params.utilityId,
+      branchId: fromBranchId,
+      description: `${description} (${fromName}: ${sourcePreviousStock} → ${fromUtility?.stock_quantity})`,
+      details: {
+        changes: [{ field: "Stock", from: sourcePreviousStock, to: fromUtility?.stock_quantity }],
+        transferredQuantity: quantity,
+        toBranchId,
+      },
+    });
+    logAudit(req, {
+      module: "Utility Inventory",
+      action: "Transfer Stock",
+      entityId: req.params.utilityId,
+      branchId: toBranchId,
+      description: `${description} (${toName}: ${destinationPreviousStock} → ${toUtility?.stock_quantity})`,
+      details: {
+        changes: [{ field: "Stock", from: destinationPreviousStock, to: toUtility?.stock_quantity }],
+        transferredQuantity: quantity,
+        fromBranchId,
+      },
+    });
+    broadcastRealtime("utilities:changed", { action: "stock-transferred", utility: toUtility });
+    res.json({ success: true, data: { from: fromUtility, to: toUtility, quantity } });
+  }),
+];
+
 export const archiveUtility = [
   param("utilityId").isUUID(),
   asyncHandler(async (req, res) => {

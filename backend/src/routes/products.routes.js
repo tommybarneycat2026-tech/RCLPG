@@ -25,6 +25,11 @@ router.patch(
   requireAdministrator,
   ...productController.addStock,
 );
+router.post(
+  "/:productId/transfer",
+  requireAdministrator,
+  ...productController.transferStock,
+);
 router.patch(
   "/:productId/archive",
   requireAdministrator,

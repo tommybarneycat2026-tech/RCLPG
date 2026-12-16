@@ -122,6 +122,82 @@ export async function addUtilityStock(utilityId, quantity, branchId) {
   return { utility, previousStock: Number(result.rows[0].previous_stock), addedQuantity: amount };
 }
 
+// Moves utility stock from one branch to another in a single transaction.
+// When the destination branch does not stock the utility yet (or archived it),
+// it is stocked there with the source branch's prices.
+export async function transferUtilityStock(utilityId, quantity, fromBranchId, toBranchId) {
+  const amount = Number(quantity);
+  if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
+  if (!fromBranchId || !toBranchId) throw new AppError("Select both a source and a destination branch", 400);
+  if (String(fromBranchId) === String(toBranchId)) throw new AppError("Source and destination branches must be different", 400);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const destinationBranch = await client.query("SELECT branch_id FROM branches WHERE branch_id=$1", [toBranchId]);
+    if (!destinationBranch.rows[0]) throw new AppError("Destination branch not found", 404);
+
+    const sourceResult = await client.query(
+      `SELECT stock_quantity, original_price, retail_price
+       FROM branch_utility_inventory
+       WHERE branch_id=$1 AND utility_id=$2 AND is_archived=FALSE
+       FOR UPDATE`,
+      [fromBranchId, utilityId],
+    );
+    const source = sourceResult.rows[0];
+    if (!source) throw new AppError("Utility not found in the source branch", 404);
+    const sourcePreviousStock = Number(source.stock_quantity || 0);
+    if (sourcePreviousStock < amount) {
+      throw new AppError(`Insufficient stock to transfer: only ${sourcePreviousStock} available`, 400);
+    }
+
+    const destinationLock = await client.query(
+      `SELECT stock_quantity, is_archived FROM branch_utility_inventory
+       WHERE branch_id=$1 AND utility_id=$2 FOR UPDATE`,
+      [toBranchId, utilityId],
+    );
+    const destinationRow = destinationLock.rows[0];
+    // An archived destination row restarts from zero so stale stock is not revived.
+    const destinationPreviousStock = destinationRow && !destinationRow.is_archived
+      ? Number(destinationRow.stock_quantity || 0)
+      : 0;
+
+    await client.query(
+      `UPDATE branch_utility_inventory SET stock_quantity=stock_quantity-$3, updated_at=NOW()
+       WHERE branch_id=$1 AND utility_id=$2`,
+      [fromBranchId, utilityId, amount],
+    );
+
+    if (destinationRow) {
+      await client.query(
+        `UPDATE branch_utility_inventory
+         SET stock_quantity=$3, is_archived=FALSE, archived_at=NULL, updated_at=NOW()
+         WHERE branch_id=$1 AND utility_id=$2`,
+        [toBranchId, utilityId, destinationPreviousStock + amount],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO branch_utility_inventory
+          (branch_id, utility_id, stock_quantity, original_price, retail_price, updated_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())`,
+        [toBranchId, utilityId, amount, Number(source.original_price), Number(source.retail_price)],
+      );
+    }
+
+    await client.query("COMMIT");
+    const [fromUtility, toUtility] = await Promise.all([
+      getUtilityById(utilityId, fromBranchId),
+      getUtilityById(utilityId, toBranchId),
+    ]);
+    return { fromUtility, toUtility, quantity: amount, sourcePreviousStock, destinationPreviousStock };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function updateUtility(utilityId, payload, branchId) {
   if (!branchId) throw new AppError("Select a specific branch", 400);
   if (payload.stockQuantity !== undefined && (!Number.isInteger(Number(payload.stockQuantity)) || Number(payload.stockQuantity) < 0)) throw new AppError("Stock must be a whole number of 0 or more", 400);

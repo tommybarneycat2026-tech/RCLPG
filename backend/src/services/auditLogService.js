@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = [
   "Delete",
   "Archive",
   "Add Stock",
+  "Transfer Stock",
   "Download",
   "Sign In",
   "Failed Sign In",

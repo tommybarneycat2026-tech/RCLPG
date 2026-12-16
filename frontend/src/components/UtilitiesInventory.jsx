@@ -6,6 +6,7 @@ import { PageSkeleton } from "./ui/skeletons";
 import Modal from "./Modal";
 import InventoryDetailModal from "./InventoryDetailModal";
 import AddStockModal from "./AddStockModal";
+import TransferStockModal from "./TransferStockModal";
 import UtilityInventoryOverview from "./UtilityInventoryOverview";
 import useIsMobile from "../hooks/useIsMobile";
 import { subscribeRealtime } from "../utils/realtime";
@@ -47,6 +48,7 @@ export default function UtilitiesInventory() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(null);
   const [addStockTarget, setAddStockTarget] = useState(null);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
@@ -63,6 +65,15 @@ export default function UtilitiesInventory() {
       setLoading(false);
     }
   }, [showToast]);
+
+  // Active utilities with stock in the chosen source branch, for the Transfer Stock modal.
+  const loadTransferUtilities = useCallback(async (branchId) => {
+    const res = await api.getUtilities({ branchId });
+    return (res.data || [])
+      .filter((row) => !row.is_archived && Number(row.stock_quantity || 0) > 0)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), "en", { numeric: true }))
+      .map((row) => ({ id: row.utility_id, label: row.name, stock: Number(row.stock_quantity || 0) }));
+  }, []);
 
   useEffect(() => { loadData(); }, [loadData]);
   useEffect(() => subscribeRealtime("utilities:changed", loadData), [loadData]);
@@ -343,8 +354,23 @@ export default function UtilitiesInventory() {
 
       {isAdministrator && (
         <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-base font-bold text-slate-900">Catalog Action Controls</h2>
+            <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setTransferOpen(true)}
+              disabled={branches.length < 2}
+              title={branches.length < 2 ? "At least two branches are needed to transfer stock" : undefined}
+              className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs px-3 py-2.5 rounded-xl disabled:opacity-50"
+            >
+              <div className="flex items-center justify-center gap-1.5">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                  <path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Transfer Stock
+              </div>
+            </button>
             <button
               type="button"
               onClick={openAdd}
@@ -357,6 +383,7 @@ export default function UtilitiesInventory() {
                 Add Utility
               </div>
             </button>
+            </div>
           </div>
         </section>
       )}
@@ -449,6 +476,20 @@ export default function UtilitiesInventory() {
           onSubmit={(quantity) => api.addUtilityStock(addStockTarget.utility_id, { quantity, branchId: addStockTarget.branch_id })}
           onAdded={loadData}
           onClose={() => setAddStockTarget(null)}
+        />
+      )}
+
+      {isAdministrator && transferOpen && (
+        <TransferStockModal
+          branches={branches}
+          defaultFromBranchId={branchFilter || ""}
+          itemTypeLabel="Utility"
+          loadItems={loadTransferUtilities}
+          onTransfer={({ itemId, fromBranchId, toBranchId, quantity }) =>
+            api.transferUtilityStock(itemId, { fromBranchId, toBranchId, quantity })
+          }
+          onTransferred={loadData}
+          onClose={() => setTransferOpen(false)}
         />
       )}
     </div>

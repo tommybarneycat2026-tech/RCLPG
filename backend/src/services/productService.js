@@ -346,6 +346,104 @@ export async function addProductStock(productId, quantity, branchId) {
   }
 }
 
+// Moves stock of one product from one branch to another in a single
+// transaction. The destination receives it on its matching active record
+// (same brand, weight and status); when the destination has none, the
+// product is stocked there with the source branch's prices.
+export async function transferProductStock(productId, quantity, fromBranchId, toBranchId) {
+  const amount = Number(quantity);
+  if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
+  if (!fromBranchId || !toBranchId) throw new AppError("Select both a source and a destination branch", 400);
+  if (String(fromBranchId) === String(toBranchId)) throw new AppError("Source and destination branches must be different", 400);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await resolveBranchId(fromBranchId, client);
+    await resolveBranchId(toBranchId, client);
+
+    const sourceResult = await client.query(
+      `SELECT p.brand, p.weight_class, bi.status, bi.stock_quantity, bi.is_archived,
+              bi.regular_retail, bi.wholesale_price, bi.initial_price
+       FROM branch_inventory bi
+       JOIN lpg_products p ON p.product_id = bi.product_id
+       WHERE bi.branch_id=$1 AND bi.product_id=$2
+       FOR UPDATE OF bi`,
+      [fromBranchId, productId],
+    );
+    const source = sourceResult.rows[0];
+    if (!source || source.is_archived) throw new AppError("Product not found in the source branch", 404);
+    const sourcePreviousStock = Number(source.stock_quantity || 0);
+    if (sourcePreviousStock < amount) {
+      throw new AppError(`Insufficient stock to transfer: only ${sourcePreviousStock} available`, 400);
+    }
+
+    const candidates = await client.query(
+      `SELECT p.product_id, p.brand, p.weight_class, bi.status, bi.stock_quantity, p.created_at
+       FROM lpg_products p
+       JOIN branch_inventory bi ON bi.product_id = p.product_id
+       WHERE bi.branch_id=$1 AND p.brand=$2 AND p.weight_class=$3
+         AND bi.status=$4 AND bi.is_archived=FALSE
+       ORDER BY p.created_at ASC, p.product_id ASC`,
+      [toBranchId, source.brand, source.weight_class, source.status],
+    );
+    const sameProduct = candidates.rows.find((row) => String(row.product_id) === String(productId));
+    const destinationProductId = sameProduct?.product_id
+      || selectCanonicalInventoryProducts(candidates.rows)[0]?.product_id
+      || productId;
+
+    const destinationLock = await client.query(
+      `SELECT stock_quantity, is_archived FROM branch_inventory WHERE branch_id=$1 AND product_id=$2 FOR UPDATE`,
+      [toBranchId, destinationProductId],
+    );
+    const destinationRow = destinationLock.rows[0];
+    // An archived destination row restarts from zero so stale stock is not revived.
+    const destinationPreviousStock = destinationRow && !destinationRow.is_archived
+      ? Number(destinationRow.stock_quantity || 0)
+      : 0;
+
+    await adjustStock(productId, -amount, client, fromBranchId);
+
+    if (destinationRow) {
+      const newStock = destinationPreviousStock + amount;
+      await client.query(
+        `UPDATE branch_inventory
+         SET stock_quantity=$3, health_indicator=$4, status=$5,
+             is_archived=FALSE, archived_at=NULL, updated_at=NOW()
+         WHERE branch_id=$1 AND product_id=$2`,
+        [toBranchId, destinationProductId, newStock, computeHealthIndicator(newStock), source.status],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO branch_inventory
+         (branch_id, product_id, stock_quantity, health_indicator, status,
+          regular_retail, wholesale_price, initial_price, is_archived, archived_at, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false,NULL,NOW(),NOW())`,
+        [toBranchId, destinationProductId, amount, computeHealthIndicator(amount), source.status,
+         source.regular_retail, source.wholesale_price, source.initial_price ?? 0],
+      );
+    }
+
+    await client.query("COMMIT");
+    const [fromProduct, toProduct] = await Promise.all([
+      getProductById(productId, null, fromBranchId),
+      getProductById(destinationProductId, null, toBranchId),
+    ]);
+    return {
+      fromProduct,
+      toProduct,
+      quantity: amount,
+      sourcePreviousStock,
+      destinationPreviousStock,
+    };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function adjustStock(productId, delta, client, branchId = null) {
   const runner = client ? client.query.bind(client) : query;
   const product = await getProductById(productId, client, branchId);

@@ -7,6 +7,7 @@ import { PageSkeleton } from "../components/ui/skeletons";
 import Modal from "../components/Modal";
 import InventoryDetailModal from "../components/InventoryDetailModal";
 import AddStockModal from "../components/AddStockModal";
+import TransferStockModal from "../components/TransferStockModal";
 import BrandAutocomplete from "../components/BrandAutocomplete";
 import BrandInventoryOverview from "../components/BrandInventoryOverview";
 import UtilitiesInventory from "../components/UtilitiesInventory";
@@ -24,6 +25,23 @@ import {
 
 const WEIGHTS = PRODUCT_WEIGHT_CLASSES;
 const STATUSES = ["Filled Tank", "Empty Cylinder"];
+
+// Separate Brand → Weight → Filled/Empty dropdowns in the Transfer Stock modal.
+const TRANSFER_SELECTOR_FIELDS = [
+  { key: "brand", label: "Brand" },
+  {
+    key: "weight",
+    label: "Weight",
+    formatOption: (value) => formatWeightLabel(value),
+    sortValue: (value) => weightSortValue(value),
+  },
+  {
+    key: "status",
+    label: "Type",
+    formatOption: (value) => (value === "Empty Cylinder" ? "Empty" : "Filled"),
+    sortValue: (value) => (value === "Filled Tank" ? 0 : 1),
+  },
+];
 
 const emptyForm = {
   brand: "Regasco",
@@ -169,6 +187,7 @@ export default function InventoryPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [addStockTarget, setAddStockTarget] = useState(null);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [inventoryRefreshKey, setInventoryRefreshKey] = useState(0);
@@ -272,6 +291,27 @@ export default function InventoryPage() {
         : null,
     });
   };
+
+  // Active products with stock in the chosen source branch, for the Transfer Stock modal.
+  const loadTransferProducts = useCallback(async (branchId) => {
+    const res = await api.getProducts({ branchId, allInstances: "true" });
+    const rows = (res.data || []).filter((p) => !p.is_archived && Number(p.stock_quantity || 0) > 0);
+    const baseLabel = (p) => `${p.brand} ${formatWeightLabel(p.weight_class)} · ${p.status}`;
+    const labelCounts = rows.reduce((acc, p) => {
+      acc[baseLabel(p)] = (acc[baseLabel(p)] || 0) + 1;
+      return acc;
+    }, {});
+    return rows.map((p) => ({
+      id: p.product_id,
+      stock: Number(p.stock_quantity || 0),
+      attrs: { brand: p.brand, weight: Number(p.weight_class), status: p.status },
+      batchLabel: `Added ${formatDateLocale(p.created_at)}`,
+      // Several batches of the same product are told apart by their date added.
+      label: labelCounts[baseLabel(p)] > 1
+        ? `${baseLabel(p)} (added ${formatDateLocale(p.created_at)})`
+        : baseLabel(p),
+    }));
+  }, []);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -539,10 +579,25 @@ export default function InventoryPage() {
 
       {isAdministrator && (
         <section className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-base font-bold text-slate-900">
               Catalog Action Controls
             </h2>
+            <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setTransferOpen(true)}
+              disabled={branches.length < 2}
+              title={branches.length < 2 ? "At least two branches are needed to transfer stock" : undefined}
+              className="bg-red-600 hover:bg-red-700 border border-slate-200 text-white font-bold text-xs px-5 py-2.5 rounded-xl disabled:opacity-50"
+            >
+              <div className="flex items-center gap-2">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4" aria-hidden="true">
+                  <path d="M4 7h11m0 0-3-3m3 3-3 3M16 13H5m0 0 3-3m-3 3 3 3" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                Transfer Stock
+              </div>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -560,6 +615,7 @@ export default function InventoryPage() {
                   Add New Product
               </div>
               </button>
+            </div>
           </div>
         </section>
       )}
@@ -1013,6 +1069,24 @@ export default function InventoryPage() {
             setInventoryRefreshKey((k) => k + 1);
           }}
           onClose={() => setAddStockTarget(null)}
+        />
+      )}
+
+      {isAdministrator && transferOpen && (
+        <TransferStockModal
+          branches={branches}
+          defaultFromBranchId={branchFilter || (selectedBranchId && selectedBranchId !== "all" ? selectedBranchId : "")}
+          itemTypeLabel="Product"
+          selectorFields={TRANSFER_SELECTOR_FIELDS}
+          loadItems={loadTransferProducts}
+          onTransfer={({ itemId, fromBranchId, toBranchId, quantity }) =>
+            api.transferProductStock(itemId, { fromBranchId, toBranchId, quantity })
+          }
+          onTransferred={() => {
+            loadData();
+            setInventoryRefreshKey((k) => k + 1);
+          }}
+          onClose={() => setTransferOpen(false)}
         />
       )}
 
