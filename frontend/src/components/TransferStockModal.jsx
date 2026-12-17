@@ -28,12 +28,19 @@ function matchesSelections(item, fields, selections, fieldCount) {
 // then carries `attrs` keyed by those fields, and each dropdown only offers values
 // that still match the earlier choices. When several items share every attribute
 // (e.g. LPG batches), a final "Batch" dropdown uses each item's `batchLabel`.
+//
+// With `loadDestinations(item, toBranchId)` (resolving to [{ id, label }]) the user
+// also picks which record in the destination branch receives the stock, through a
+// "Transfer To" dropdown; the choice is passed to `onTransfer` as `destinationId`.
+// `newDestinationLabel` adds an option (id "new") to stock it as a new record.
 export default function TransferStockModal({
   branches = [],
   defaultFromBranchId = "",
   itemTypeLabel = "Item",
   selectorFields = null,
   loadItems,
+  loadDestinations = null,
+  newDestinationLabel = "",
   onTransfer,
   onTransferred,
   onClose,
@@ -100,6 +107,61 @@ export default function TransferStockModal({
     return items.find((item) => String(item.id) === String(itemId)) || null;
   }, [useFieldSelectors, matchingItems, items, itemId]);
 
+  // Records in the destination branch that can receive the selected item.
+  const [destinations, setDestinations] = useState([]);
+  const [destinationsLoading, setDestinationsLoading] = useState(false);
+  const [destinationId, setDestinationId] = useState("");
+  const [showAllDestinations, setShowAllDestinations] = useState(false);
+  const selectedItemId = selectedItem?.id ?? "";
+
+  useEffect(() => {
+    let cancelled = false;
+    setDestinations([]);
+    setDestinationId("");
+    if (!loadDestinations || !selectedItemId || !toBranchId) return undefined;
+    setDestinationsLoading(true);
+    Promise.resolve(loadDestinations(selectedItem, toBranchId))
+      .then((rows) => {
+        if (cancelled) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setDestinations(list);
+        // With exactly one record and no "new" option there is nothing to choose.
+        if (list.length === 1 && !newDestinationLabel) setDestinationId(String(list[0].id));
+      })
+      .catch((err) => { if (!cancelled) showToast("Load Failed", err.message, "error"); })
+      .finally(() => { if (!cancelled) setDestinationsLoading(false); });
+    return () => { cancelled = true; };
+    // selectedItem is tracked through selectedItemId so a new object with the same id does not reload.
+  }, [loadDestinations, selectedItemId, toBranchId, newDestinationLabel, showToast]);
+
+  const destinationChoices = useMemo(() => {
+    if (!loadDestinations) return [];
+    // Records without stock are listed only when "View all products" is ticked.
+    const list = destinations
+      .filter((d) => showAllDestinations || Number(d.stock || 0) > 0)
+      .map((d) => ({ id: String(d.id), label: d.label }));
+    const hasSameRecord = destinations.some((d) => String(d.id) === String(selectedItemId));
+    if (newDestinationLabel && !hasSameRecord) list.push({ id: "new", label: newDestinationLabel });
+    return list;
+  }, [loadDestinations, destinations, newDestinationLabel, selectedItemId, showAllDestinations]);
+
+  const hiddenEmptyDestinations = showAllDestinations
+    ? 0
+    : destinations.filter((d) => Number(d.stock || 0) <= 0).length;
+
+  const handleShowAllDestinationsChange = (checked) => {
+    setShowAllDestinations(checked);
+    // Unticking hides 0-stock records, so drop a choice that is no longer listed.
+    if (!checked) {
+      const chosen = destinations.find((d) => String(d.id) === String(destinationId));
+      if (chosen && Number(chosen.stock || 0) <= 0) setDestinationId("");
+    }
+  };
+
+  const needsDestination = Boolean(loadDestinations && selectedItem && toBranchId);
+  const destinationValid = !needsDestination
+    || (!destinationsLoading && destinationChoices.some((choice) => choice.id === destinationId));
+
   const handleFieldChange = (index, value) => {
     const next = {};
     selectorFields.slice(0, index).forEach((field) => { next[field.key] = selections[field.key]; });
@@ -115,7 +177,7 @@ export default function TransferStockModal({
   const available = Number(selectedItem?.stock || 0);
   const amount = Number(quantity);
   const quantityValid = quantity !== "" && Number.isInteger(amount) && amount >= 1 && amount <= available;
-  const valid = Boolean(fromBranchId && toBranchId && selectedItem && quantityValid);
+  const valid = Boolean(fromBranchId && toBranchId && selectedItem && quantityValid && destinationValid);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -133,13 +195,23 @@ export default function TransferStockModal({
       );
       return;
     }
+    if (!destinationValid) {
+      showToast("Validation Error", "Select where the stock should be transferred to.", "error");
+      return;
+    }
     if (!quantityValid) {
       showToast("Validation Error", `Enter a whole number between 1 and ${available}.`, "error");
       return;
     }
     try {
       setSaving(true);
-      await onTransfer({ itemId: selectedItem.id, fromBranchId, toBranchId, quantity: amount });
+      await onTransfer({
+        itemId: selectedItem.id,
+        fromBranchId,
+        toBranchId,
+        quantity: amount,
+        destinationId: needsDestination ? destinationId : null,
+      });
       showToast(
         "Stock Transferred",
         `Moved ${amount} of ${selectedItem.label} from ${fromBranch?.name || "source"} to ${toBranch?.name || "destination"}.`,
@@ -223,14 +295,14 @@ export default function TransferStockModal({
             </div>
             {matchingItems.length > 1 && (
               <label className="block">
-                <span className={modalLabelClass}>Batch</span>
+                <span className={modalLabelClass}>Items From {fromBranch?.name || "source branch"}</span>
                 <select
                   value={itemId}
                   onChange={(e) => { setItemId(e.target.value); setQuantity(""); }}
                   className={modalFieldClass}
                   required
                 >
-                  <option value="">Select Batch</option>
+                  <option value="">Select {fromBranch?.name || "source branch"} Product</option>
                   {matchingItems.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.batchLabel || item.label} — {item.stock} in stock
@@ -274,6 +346,54 @@ export default function TransferStockModal({
               <span className="font-bold text-slate-800">{available}</span>
             </p>
           </div>
+        )}
+
+        {loadDestinations && selectedItem && (
+          <label className="block">
+            <span className={modalLabelClass}>
+              Transfer To{toBranch ? ` (${toBranch.name})` : ""}
+            </span>
+            <select
+              value={destinationId}
+              onChange={(e) => setDestinationId(e.target.value)}
+              disabled={!toBranchId || destinationsLoading}
+              className={!toBranchId || destinationsLoading ? modalDisabledFieldClass : modalFieldClass}
+              required
+            >
+              <option value="">
+                {!toBranchId
+                  ? "Select a destination branch first"
+                  : destinationsLoading
+                    ? "Loading…"
+                    : "Select where the stock goes"}
+              </option>
+              {destinationChoices.map((choice) => (
+                <option key={choice.id} value={choice.id}>{choice.label}</option>
+              ))}
+            </select>
+            {toBranchId && !destinationsLoading && destinations.length === 0 && (
+              <span className="mt-1 block text-xs text-slate-500">
+                {toBranch?.name || "The destination branch"} has no matching record yet.
+              </span>
+            )}
+            {toBranchId && !destinationsLoading && hiddenEmptyDestinations > 0 && (
+              <span className="mt-1 block text-xs text-slate-500">
+                {hiddenEmptyDestinations} record{hiddenEmptyDestinations === 1 ? "" : "s"} with 0 stock hidden.
+              </span>
+            )}
+          </label>
+        )}
+
+        {loadDestinations && selectedItem && (
+          <label className="-mt-2 inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+            <input
+              type="checkbox"
+              checked={showAllDestinations}
+              onChange={(e) => handleShowAllDestinationsChange(e.target.checked)}
+              disabled={!toBranchId}
+            />
+            View all products
+          </label>
         )}
 
         <label className="block">

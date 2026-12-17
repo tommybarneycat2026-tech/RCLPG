@@ -347,10 +347,12 @@ export async function addProductStock(productId, quantity, branchId) {
 }
 
 // Moves stock of one product from one branch to another in a single
-// transaction. The destination receives it on its matching active record
-// (same brand, weight and status); when the destination has none, the
-// product is stocked there with the source branch's prices.
-export async function transferProductStock(productId, quantity, fromBranchId, toBranchId) {
+// transaction. `toProductId` picks which matching active record (same brand,
+// weight and status) in the destination receives the stock; "new" stocks the
+// product there as a new record with the source branch's prices. When omitted,
+// the destination's canonical matching record is used, or a new record when the
+// destination has none.
+export async function transferProductStock(productId, quantity, fromBranchId, toBranchId, toProductId = null) {
   const amount = Number(quantity);
   if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
   if (!fromBranchId || !toBranchId) throw new AppError("Select both a source and a destination branch", 400);
@@ -388,9 +390,25 @@ export async function transferProductStock(productId, quantity, fromBranchId, to
       [toBranchId, source.brand, source.weight_class, source.status],
     );
     const sameProduct = candidates.rows.find((row) => String(row.product_id) === String(productId));
-    const destinationProductId = sameProduct?.product_id
-      || selectCanonicalInventoryProducts(candidates.rows)[0]?.product_id
-      || productId;
+    let destinationProductId;
+    if (toProductId === "new") {
+      // A new destination record reuses the source product id; if the destination
+      // already holds that product actively, it is one of the records to choose from.
+      if (sameProduct) {
+        throw new AppError("The destination branch already has this product record; select it instead", 400);
+      }
+      destinationProductId = productId;
+    } else if (toProductId) {
+      const chosen = candidates.rows.find((row) => String(row.product_id) === String(toProductId));
+      if (!chosen) {
+        throw new AppError("The selected destination record does not match this product in the destination branch", 400);
+      }
+      destinationProductId = chosen.product_id;
+    } else {
+      destinationProductId = sameProduct?.product_id
+        || selectCanonicalInventoryProducts(candidates.rows)[0]?.product_id
+        || productId;
+    }
 
     const destinationLock = await client.query(
       `SELECT stock_quantity, is_archived FROM branch_inventory WHERE branch_id=$1 AND product_id=$2 FOR UPDATE`,
@@ -404,14 +422,24 @@ export async function transferProductStock(productId, quantity, fromBranchId, to
 
     await adjustStock(productId, -amount, client, fromBranchId);
 
-    if (destinationRow) {
+    if (destinationRow && !destinationRow.is_archived) {
       const newStock = destinationPreviousStock + amount;
       await client.query(
         `UPDATE branch_inventory
+         SET stock_quantity=$3, health_indicator=$4, updated_at=NOW()
+         WHERE branch_id=$1 AND product_id=$2`,
+        [toBranchId, destinationProductId, newStock, computeHealthIndicator(newStock)],
+      );
+    } else if (destinationRow) {
+      // Reviving an archived record: it starts over as a new record with the source prices.
+      await client.query(
+        `UPDATE branch_inventory
          SET stock_quantity=$3, health_indicator=$4, status=$5,
+             regular_retail=$6, wholesale_price=$7, initial_price=$8,
              is_archived=FALSE, archived_at=NULL, updated_at=NOW()
          WHERE branch_id=$1 AND product_id=$2`,
-        [toBranchId, destinationProductId, newStock, computeHealthIndicator(newStock), source.status],
+        [toBranchId, destinationProductId, amount, computeHealthIndicator(amount), source.status,
+         source.regular_retail, source.wholesale_price, source.initial_price ?? 0],
       );
     } else {
       await client.query(

@@ -175,6 +175,7 @@ export const transferStock = [
   body("quantity").isInt({ min: 1 }).withMessage("Quantity must be a whole number of at least 1"),
   body("fromBranchId").isUUID().withMessage("Select a source branch"),
   body("toBranchId").isUUID().withMessage("Select a destination branch"),
+  body("toProductId").optional({ values: "falsy" }).isString().trim().notEmpty(),
   validate,
   asyncHandler(async (req, res) => {
     const { fromBranchId, toBranchId } = req.body;
@@ -183,6 +184,7 @@ export const transferStock = [
       req.body.quantity,
       fromBranchId,
       toBranchId,
+      req.body.toProductId || null,
     );
     const { fromProduct, toProduct, quantity, sourcePreviousStock, destinationPreviousStock } = result;
     const fromName = fromProduct?.branch_name || "source branch";

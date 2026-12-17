@@ -305,12 +305,28 @@ export default function InventoryPage() {
       id: p.product_id,
       stock: Number(p.stock_quantity || 0),
       attrs: { brand: p.brand, weight: Number(p.weight_class), status: p.status },
-      batchLabel: `Added ${formatDateLocale(p.created_at)}`,
+      batchLabel: `Original ${formatCurrency(p.initial_price)} · Added ${formatDateLocale(p.created_at)}`,
       // Several batches of the same product are told apart by their date added.
       label: labelCounts[baseLabel(p)] > 1
         ? `${baseLabel(p)} (added ${formatDateLocale(p.created_at)})`
         : baseLabel(p),
     }));
+  }, []);
+
+  // Active records in the destination branch with the same brand, weight and
+  // status as the product being transferred: the "Transfer To" choices.
+  const loadTransferDestinations = useCallback(async (item, branchId) => {
+    const res = await api.getProducts({ branchId, brand: item.attrs.brand, allInstances: "true" });
+    return (res.data || [])
+      .filter((p) => !p.is_archived
+        && Number(p.weight_class) === Number(item.attrs.weight)
+        && p.status === item.attrs.status)
+      .sort((a, b) => (parseBusinessDate(a.created_at)?.getTime() ?? 0) - (parseBusinessDate(b.created_at)?.getTime() ?? 0))
+      .map((p) => ({
+        id: p.product_id,
+        stock: Number(p.stock_quantity || 0),
+        label: `${formatCurrency(p.initial_price)} - ${p.stock_quantity} in stock - ${formatDateLocale(p.created_at)}`,
+      }));
   }, []);
 
   const handleCreate = async (e) => {
@@ -1079,8 +1095,10 @@ export default function InventoryPage() {
           itemTypeLabel="Product"
           selectorFields={TRANSFER_SELECTOR_FIELDS}
           loadItems={loadTransferProducts}
-          onTransfer={({ itemId, fromBranchId, toBranchId, quantity }) =>
-            api.transferProductStock(itemId, { fromBranchId, toBranchId, quantity })
+          loadDestinations={loadTransferDestinations}
+          newDestinationLabel="New record (uses the source branch's prices)"
+          onTransfer={({ itemId, fromBranchId, toBranchId, quantity, destinationId }) =>
+            api.transferProductStock(itemId, { fromBranchId, toBranchId, quantity, toProductId: destinationId })
           }
           onTransferred={() => {
             loadData();
