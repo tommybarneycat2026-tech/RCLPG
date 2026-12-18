@@ -7,9 +7,11 @@ import { modalLabelClass, modalFieldClass, modalDisabledFieldClass, modalSeconda
 import { ButtonLabel } from "./ui/ButtonSpinner";
 
 export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editingSale = null }) {
-  const { isAdministrator, branches, staffBranchId } = useAuth();
+  const { canSwitchBranch, branches, staffBranchId } = useAuth();
   const { showToast } = useToast();
-  const [branchId, setBranchId] = useState(editingSale?.branch_id || staffBranchId || (isAdministrator ? branches[0]?.branch_id : "") || "");
+  // Administrators and "All Branches" staff choose the branch; assigned staff are fixed to theirs.
+  const canChooseBranch = Boolean(canSwitchBranch);
+  const [branchId, setBranchId] = useState(editingSale?.branch_id || staffBranchId || (canChooseBranch ? branches[0]?.branch_id : "") || "");
   const [utilities, setUtilities] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [utilityId, setUtilityId] = useState(editingSale?.utility_id || "");
@@ -21,8 +23,8 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
 
   useEffect(() => {
     if (!open) return;
-    setBranchId(editingSale?.branch_id || staffBranchId || (isAdministrator ? branches[0]?.branch_id : "") || "");
-  }, [open, editingSale, staffBranchId, isAdministrator, branches]);
+    setBranchId(editingSale?.branch_id || staffBranchId || (canChooseBranch ? branches[0]?.branch_id : "") || "");
+  }, [open, editingSale, staffBranchId, canChooseBranch, branches]);
 
   useEffect(() => {
     if (!open || !branchId) return;
@@ -49,7 +51,7 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
     const qty = Number(quantity);
     const price = Number(unitPrice);
     if (!utilityId) return showToast("Validation Error", "Please select a utility.", "error");
-    if (!branchId) return showToast("Validation Error", isAdministrator ? "Please select a branch." : "Choose a specific branch from the branch switcher first.", "error");
+    if (!branchId) return showToast("Validation Error", canChooseBranch ? "Please select a branch." : "Choose a specific branch from the branch switcher first.", "error");
     if (!Number.isInteger(qty) || qty <= 0) return showToast("Validation Error", "Quantity must be a positive whole number.", "error");
     if (!Number.isFinite(price) || price < 0) return showToast("Validation Error", "Unit price cannot be negative.", "error");
     if (!editingSale && selectedUtility && qty > Number(selectedUtility.stock_quantity)) return showToast("Insufficient Stock", `Only ${selectedUtility.stock_quantity} available.`, "error");
@@ -98,12 +100,12 @@ export default function RecordUtilitySaleModal({ open, onClose, onSuccess, editi
               setCustomerId("");
               setCustomerName("");
             }}
-            disabled={!isAdministrator}
-            className={!isAdministrator ? modalDisabledFieldClass : modalFieldClass}
+            disabled={!canChooseBranch}
+            className={!canChooseBranch ? modalDisabledFieldClass : modalFieldClass}
           >
             <option value="">Select Branch</option>
             {branches.map((branch) => <option key={branch.branch_id} value={branch.branch_id}>{branch.name}</option>)}
-            {!isAdministrator && staffBranchId && !branches.length && (
+            {!canChooseBranch && staffBranchId && !branches.length && (
               <option value={staffBranchId}>Current Branch</option>
             )}
           </select>

@@ -346,13 +346,156 @@ export async function addProductStock(productId, quantity, branchId) {
   }
 }
 
+// Sends empty cylinders back for a filled-tank transfer: the destination branch
+// gives up `amount` empties of the same brand and weight and the source branch
+// receives them.
+// - `toEmptyProductId` picks the destination's empty record that gives them up;
+//   when omitted they are taken from its records oldest first.
+// - `fromEmptyProductId` picks the source's empty record that receives them;
+//   "new" stocks the destination's empty product there as a new record with the
+//   destination's prices. When omitted, the source's canonical empty record is
+//   used, or a new record when the source has none.
+async function returnEmptyTanksForTransfer(
+  { brand, weightClass, amount, fromBranchId, toBranchId, fromEmptyProductId = null, toEmptyProductId = null },
+  client,
+) {
+  const label = `${brand} ${formatWeightLabel(weightClass)}`;
+  const destinationEmpties = await client.query(
+    `SELECT p.product_id, p.created_at, bi.stock_quantity,
+            bi.regular_retail, bi.wholesale_price, bi.initial_price
+     FROM branch_inventory bi
+     JOIN lpg_products p ON p.product_id = bi.product_id
+     WHERE bi.branch_id=$1 AND p.brand=$2 AND p.weight_class=$3
+       AND bi.status='Empty Cylinder' AND bi.is_archived=FALSE
+     ORDER BY p.created_at ASC, p.product_id ASC
+     FOR UPDATE OF bi`,
+    [toBranchId, brand, weightClass],
+  );
+  if (!destinationEmpties.rows.length) {
+    throw new AppError(`The destination branch has no ${label} empty cylinder record to send back`, 400);
+  }
+  let givingRows = destinationEmpties.rows;
+  if (toEmptyProductId) {
+    const chosen = destinationEmpties.rows.find((row) => String(row.product_id) === String(toEmptyProductId));
+    if (!chosen) {
+      throw new AppError(`The selected empty tank record is not a ${label} empty cylinder in the destination branch`, 400);
+    }
+    givingRows = [chosen];
+  }
+  const destinationEmptyTotal = givingRows
+    .reduce((sum, row) => sum + Number(row.stock_quantity || 0), 0);
+  if (destinationEmptyTotal < amount) {
+    throw new AppError(
+      `The destination branch has only ${destinationEmptyTotal} ${label} empty cylinder(s) to send back`
+        + `${toEmptyProductId ? " in the selected record" : ""}; ${amount} needed`,
+      400,
+    );
+  }
+
+  const destinationChanges = [];
+  let remaining = amount;
+  for (const row of givingRows) {
+    if (remaining <= 0) break;
+    const previous = Number(row.stock_quantity || 0);
+    const taken = Math.min(previous, remaining);
+    if (taken <= 0) continue;
+    const next = previous - taken;
+    await client.query(
+      `UPDATE branch_inventory
+       SET stock_quantity=$3, health_indicator=$4, updated_at=NOW()
+       WHERE branch_id=$1 AND product_id=$2`,
+      [toBranchId, row.product_id, next, computeHealthIndicator(next)],
+    );
+    destinationChanges.push({ productId: row.product_id, from: previous, to: next });
+    remaining -= taken;
+  }
+
+  const sourceEmpties = await client.query(
+    `SELECT p.product_id, p.created_at, bi.stock_quantity, p.brand, p.weight_class, bi.status
+     FROM branch_inventory bi
+     JOIN lpg_products p ON p.product_id = bi.product_id
+     WHERE bi.branch_id=$1 AND p.brand=$2 AND p.weight_class=$3
+       AND bi.status='Empty Cylinder' AND bi.is_archived=FALSE
+     ORDER BY p.created_at ASC, p.product_id ASC
+     FOR UPDATE OF bi`,
+    [fromBranchId, brand, weightClass],
+  );
+  // The destination record the empties come from seeds a new source record.
+  const template = givingRows[0];
+  let sourceEmpty;
+  if (fromEmptyProductId === "new") {
+    if (sourceEmpties.rows.some((row) => String(row.product_id) === String(template.product_id))) {
+      throw new AppError("The source branch already has this empty tank record; select it instead", 400);
+    }
+    sourceEmpty = null;
+  } else if (fromEmptyProductId) {
+    sourceEmpty = sourceEmpties.rows.find((row) => String(row.product_id) === String(fromEmptyProductId));
+    if (!sourceEmpty) {
+      throw new AppError(`The selected empty tank record is not a ${label} empty cylinder in the source branch`, 400);
+    }
+  } else {
+    sourceEmpty = selectCanonicalInventoryProducts(sourceEmpties.rows)[0] || null;
+  }
+  let sourceChange;
+  if (sourceEmpty) {
+    const previous = Number(sourceEmpty.stock_quantity || 0);
+    const next = previous + amount;
+    await client.query(
+      `UPDATE branch_inventory
+       SET stock_quantity=$3, health_indicator=$4, updated_at=NOW()
+       WHERE branch_id=$1 AND product_id=$2`,
+      [fromBranchId, sourceEmpty.product_id, next, computeHealthIndicator(next)],
+    );
+    sourceChange = { productId: sourceEmpty.product_id, from: previous, to: next };
+  } else {
+    const existing = await client.query(
+      `SELECT 1 FROM branch_inventory WHERE branch_id=$1 AND product_id=$2 FOR UPDATE`,
+      [fromBranchId, template.product_id],
+    );
+    if (existing.rows[0]) {
+      // Reviving an archived record: it starts over from the returned empties.
+      await client.query(
+        `UPDATE branch_inventory
+         SET stock_quantity=$3, health_indicator=$4, status='Empty Cylinder',
+             regular_retail=$5, wholesale_price=$6, initial_price=$7,
+             is_archived=FALSE, archived_at=NULL, updated_at=NOW()
+         WHERE branch_id=$1 AND product_id=$2`,
+        [fromBranchId, template.product_id, amount, computeHealthIndicator(amount),
+         template.regular_retail, template.wholesale_price, template.initial_price ?? 0],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO branch_inventory
+         (branch_id, product_id, stock_quantity, health_indicator, status,
+          regular_retail, wholesale_price, initial_price, is_archived, archived_at, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,'Empty Cylinder',$5,$6,$7,false,NULL,NOW(),NOW())`,
+        [fromBranchId, template.product_id, amount, computeHealthIndicator(amount),
+         template.regular_retail, template.wholesale_price, template.initial_price ?? 0],
+      );
+    }
+    sourceChange = { productId: template.product_id, from: 0, to: amount };
+  }
+
+  return { quantity: amount, source: sourceChange, destination: destinationChanges };
+}
+
 // Moves stock of one product from one branch to another in a single
-// transaction. `toProductId` picks which matching active record (same brand,
+// transaction. For a tradeable Filled Tank, the destination branch also sends
+// the same number of empty cylinders (same brand and weight) back to the
+// source branch. `toProductId` picks which matching active record (same brand,
 // weight and status) in the destination receives the stock; "new" stocks the
 // product there as a new record with the source branch's prices. When omitted,
 // the destination's canonical matching record is used, or a new record when the
-// destination has none.
-export async function transferProductStock(productId, quantity, fromBranchId, toBranchId, toProductId = null) {
+// destination has none. `emptyOptions` ({ fromEmptyProductId, toEmptyProductId })
+// picks the empty tank records used for the exchange; see returnEmptyTanksForTransfer.
+export async function transferProductStock(
+  productId,
+  quantity,
+  fromBranchId,
+  toBranchId,
+  toProductId = null,
+  { fromEmptyProductId = null, toEmptyProductId = null } = {},
+) {
   const amount = Number(quantity);
   if (!Number.isInteger(amount) || amount < 1) throw new AppError("Quantity must be a whole number of at least 1", 400);
   if (!fromBranchId || !toBranchId) throw new AppError("Select both a source and a destination branch", 400);
@@ -365,7 +508,7 @@ export async function transferProductStock(productId, quantity, fromBranchId, to
     await resolveBranchId(toBranchId, client);
 
     const sourceResult = await client.query(
-      `SELECT p.brand, p.weight_class, bi.status, bi.stock_quantity, bi.is_archived,
+      `SELECT p.brand, p.weight_class, p.is_tradeable, bi.status, bi.stock_quantity, bi.is_archived,
               bi.regular_retail, bi.wholesale_price, bi.initial_price
        FROM branch_inventory bi
        JOIN lpg_products p ON p.product_id = bi.product_id
@@ -452,6 +595,22 @@ export async function transferProductStock(productId, quantity, fromBranchId, to
       );
     }
 
+    // Filled tanks go out as an exchange: the receiving branch returns its empties.
+    const emptyReturn = source.status === "Filled Tank" && source.is_tradeable !== false
+      ? await returnEmptyTanksForTransfer(
+        {
+          brand: source.brand,
+          weightClass: source.weight_class,
+          amount,
+          fromBranchId,
+          toBranchId,
+          fromEmptyProductId,
+          toEmptyProductId,
+        },
+        client,
+      )
+      : null;
+
     await client.query("COMMIT");
     const [fromProduct, toProduct] = await Promise.all([
       getProductById(productId, null, fromBranchId),
@@ -463,6 +622,7 @@ export async function transferProductStock(productId, quantity, fromBranchId, to
       quantity: amount,
       sourcePreviousStock,
       destinationPreviousStock,
+      emptyReturn,
     };
   } catch (err) {
     await client.query("ROLLBACK");

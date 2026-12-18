@@ -305,6 +305,7 @@ export default function InventoryPage() {
       id: p.product_id,
       stock: Number(p.stock_quantity || 0),
       attrs: { brand: p.brand, weight: Number(p.weight_class), status: p.status },
+      isTradeable: p.is_tradeable !== false,
       batchLabel: `Original ${formatCurrency(p.initial_price)} · Added ${formatDateLocale(p.created_at)}`,
       // Several batches of the same product are told apart by their date added.
       label: labelCounts[baseLabel(p)] > 1
@@ -326,6 +327,29 @@ export default function InventoryPage() {
         id: p.product_id,
         stock: Number(p.stock_quantity || 0),
         label: `${formatCurrency(p.initial_price)} - ${p.stock_quantity} in stock - ${formatDateLocale(p.created_at)}`,
+      }));
+  }, []);
+
+  // A filled-tank transfer is an exchange: the receiving branch sends the same
+  // number of empty cylinders (same brand and weight) back to the source branch.
+  const transferNeedsEmptyExchange = useCallback(
+    (item) => item.attrs?.status === "Filled Tank" && item.isTradeable,
+    [],
+  );
+
+  // Active empty cylinder records of the item's brand and weight in a branch:
+  // the choices for where the exchanged empties come from and go to.
+  const loadTransferEmptyRecords = useCallback(async (item, branchId) => {
+    const res = await api.getProducts({ branchId, brand: item.attrs.brand, allInstances: "true" });
+    return (res.data || [])
+      .filter((p) => !p.is_archived
+        && Number(p.weight_class) === Number(item.attrs.weight)
+        && p.status === "Empty Cylinder")
+      .sort((a, b) => (parseBusinessDate(a.created_at)?.getTime() ?? 0) - (parseBusinessDate(b.created_at)?.getTime() ?? 0))
+      .map((p) => ({
+        id: p.product_id,
+        stock: Number(p.stock_quantity || 0),
+        label: `${p.brand} ${formatWeightLabel(p.weight_class)} Empty - ${formatCurrency(p.initial_price)} - ${p.stock_quantity} in stock - ${formatDateLocale(p.created_at)}`,
       }));
   }, []);
 
@@ -1097,8 +1121,18 @@ export default function InventoryPage() {
           loadItems={loadTransferProducts}
           loadDestinations={loadTransferDestinations}
           newDestinationLabel="New record (uses the source branch's prices)"
-          onTransfer={({ itemId, fromBranchId, toBranchId, quantity, destinationId }) =>
-            api.transferProductStock(itemId, { fromBranchId, toBranchId, quantity, toProductId: destinationId })
+          needsExchange={transferNeedsEmptyExchange}
+          loadExchangeRecords={loadTransferEmptyRecords}
+          exchangeItemLabel="Empty Tanks"
+          onTransfer={({ itemId, fromBranchId, toBranchId, quantity, destinationId, toExchangeId, fromExchangeId }) =>
+            api.transferProductStock(itemId, {
+              fromBranchId,
+              toBranchId,
+              quantity,
+              toProductId: destinationId,
+              toEmptyProductId: toExchangeId,
+              fromEmptyProductId: fromExchangeId,
+            })
           }
           onTransferred={() => {
             loadData();

@@ -33,6 +33,13 @@ function matchesSelections(item, fields, selections, fieldCount) {
 // also picks which record in the destination branch receives the stock, through a
 // "Transfer To" dropdown; the choice is passed to `onTransfer` as `destinationId`.
 // `newDestinationLabel` adds an option (id "new") to stock it as a new record.
+//
+// With `needsExchange(item)` and `loadExchangeRecords(item, branchId)` (resolving
+// to [{ id, label, stock }]) a transfer of such an item is an exchange: the
+// destination branch sends the same quantity back. Two dropdowns pick which
+// destination record gives it up and which source record receives it (or "new",
+// to stock it as a new record); they are passed to `onTransfer` as
+// `toExchangeId` and `fromExchangeId`.
 export default function TransferStockModal({
   branches = [],
   defaultFromBranchId = "",
@@ -41,6 +48,9 @@ export default function TransferStockModal({
   loadItems,
   loadDestinations = null,
   newDestinationLabel = "",
+  needsExchange = null,
+  loadExchangeRecords = null,
+  exchangeItemLabel = "Empty Tanks",
   onTransfer,
   onTransferred,
   onClose,
@@ -162,6 +172,73 @@ export default function TransferStockModal({
   const destinationValid = !needsDestination
     || (!destinationsLoading && destinationChoices.some((choice) => choice.id === destinationId));
 
+  // Exchange records: the destination branch's records that give stock back, and
+  // the source branch's records that receive it.
+  const isExchange = Boolean(selectedItem && loadExchangeRecords && needsExchange?.(selectedItem));
+  const [exchangeGivers, setExchangeGivers] = useState([]);
+  const [exchangeGiversLoading, setExchangeGiversLoading] = useState(false);
+  const [toExchangeId, setToExchangeId] = useState("");
+  const [exchangeReceivers, setExchangeReceivers] = useState([]);
+  const [exchangeReceiversLoading, setExchangeReceiversLoading] = useState(false);
+  const [fromExchangeId, setFromExchangeId] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setExchangeGivers([]);
+    setToExchangeId("");
+    if (!isExchange || !toBranchId) return undefined;
+    setExchangeGiversLoading(true);
+    Promise.resolve(loadExchangeRecords(selectedItem, toBranchId))
+      .then((rows) => {
+        if (cancelled) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setExchangeGivers(list);
+        const withStock = list.filter((r) => Number(r.stock || 0) > 0);
+        if (withStock.length === 1) setToExchangeId(String(withStock[0].id));
+      })
+      .catch((err) => { if (!cancelled) showToast("Load Failed", err.message, "error"); })
+      .finally(() => { if (!cancelled) setExchangeGiversLoading(false); });
+    return () => { cancelled = true; };
+    // selectedItem is tracked through selectedItemId so a new object with the same id does not reload.
+  }, [isExchange, loadExchangeRecords, selectedItemId, toBranchId, showToast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setExchangeReceivers([]);
+    setFromExchangeId("");
+    if (!isExchange || !fromBranchId) return undefined;
+    setExchangeReceiversLoading(true);
+    Promise.resolve(loadExchangeRecords(selectedItem, fromBranchId))
+      .then((rows) => {
+        if (cancelled) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setExchangeReceivers(list);
+        if (list.length === 1) setFromExchangeId(String(list[0].id));
+        else if (list.length === 0) setFromExchangeId("new");
+      })
+      .catch((err) => { if (!cancelled) showToast("Load Failed", err.message, "error"); })
+      .finally(() => { if (!cancelled) setExchangeReceiversLoading(false); });
+    return () => { cancelled = true; };
+  }, [isExchange, loadExchangeRecords, selectedItemId, fromBranchId, showToast]);
+
+  // A new source record copies the chosen destination record, so it is offered
+  // only when the source does not already hold that record.
+  const exchangeReceiverChoices = useMemo(() => {
+    const list = exchangeReceivers.map((r) => ({ id: String(r.id), label: r.label }));
+    const holdsChosenGiver = toExchangeId
+      && exchangeReceivers.some((r) => String(r.id) === String(toExchangeId));
+    if (!holdsChosenGiver) list.push({ id: "new", label: "New record (uses the destination branch's prices)" });
+    return list;
+  }, [exchangeReceivers, toExchangeId]);
+
+  // Drop a "new" choice that is no longer offered after the giver changes.
+  useEffect(() => {
+    if (fromExchangeId && !exchangeReceiverChoices.some((c) => c.id === fromExchangeId)) setFromExchangeId("");
+  }, [exchangeReceiverChoices, fromExchangeId]);
+
+  const chosenGiver = exchangeGivers.find((r) => String(r.id) === String(toExchangeId)) || null;
+  const giverStock = Number(chosenGiver?.stock || 0);
+
   const handleFieldChange = (index, value) => {
     const next = {};
     selectorFields.slice(0, index).forEach((field) => { next[field.key] = selections[field.key]; });
@@ -177,7 +254,15 @@ export default function TransferStockModal({
   const available = Number(selectedItem?.stock || 0);
   const amount = Number(quantity);
   const quantityValid = quantity !== "" && Number.isInteger(amount) && amount >= 1 && amount <= available;
-  const valid = Boolean(fromBranchId && toBranchId && selectedItem && quantityValid && destinationValid);
+  const exchangeChosen = !isExchange || (
+    !exchangeGiversLoading && !exchangeReceiversLoading
+    && Boolean(chosenGiver)
+    && exchangeReceiverChoices.some((c) => c.id === fromExchangeId)
+  );
+  const exchangeStockValid = !isExchange || !quantityValid || amount <= giverStock;
+  const valid = Boolean(
+    fromBranchId && toBranchId && selectedItem && quantityValid && destinationValid && exchangeChosen && exchangeStockValid,
+  );
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -199,8 +284,20 @@ export default function TransferStockModal({
       showToast("Validation Error", "Select where the stock should be transferred to.", "error");
       return;
     }
+    if (!exchangeChosen) {
+      showToast("Validation Error", `Select where the ${exchangeItemLabel.toLowerCase()} come from and go to.`, "error");
+      return;
+    }
     if (!quantityValid) {
       showToast("Validation Error", `Enter a whole number between 1 and ${available}.`, "error");
+      return;
+    }
+    if (!exchangeStockValid) {
+      showToast(
+        "Validation Error",
+        `${toBranch?.name || "The destination branch"} has only ${giverStock} ${exchangeItemLabel.toLowerCase()} in the selected record.`,
+        "error",
+      );
       return;
     }
     try {
@@ -211,6 +308,8 @@ export default function TransferStockModal({
         toBranchId,
         quantity: amount,
         destinationId: needsDestination ? destinationId : null,
+        toExchangeId: isExchange ? toExchangeId : null,
+        fromExchangeId: isExchange ? fromExchangeId : null,
       });
       showToast(
         "Stock Transferred",
@@ -396,6 +495,69 @@ export default function TransferStockModal({
           </label>
         )}
 
+        {isExchange && (
+          <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50 p-3">
+            <p className="text-xs font-semibold text-blue-800">
+              {exchangeItemLabel} exchange: {toBranch?.name || "the destination branch"} sends the same quantity
+              of {exchangeItemLabel.toLowerCase()} back to {fromBranch?.name || "the source branch"}.
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className={modalLabelClass}>
+                  {exchangeItemLabel} From{toBranch ? ` (${toBranch.name})` : ""}
+                </span>
+                <select
+                  value={toExchangeId}
+                  onChange={(e) => setToExchangeId(e.target.value)}
+                  disabled={!toBranchId || exchangeGiversLoading}
+                  className={!toBranchId || exchangeGiversLoading ? modalDisabledFieldClass : modalFieldClass}
+                  required
+                >
+                  <option value="">
+                    {!toBranchId
+                      ? "Select a destination branch first"
+                      : exchangeGiversLoading
+                        ? "Loading…"
+                        : exchangeGivers.length
+                          ? "Select where they come from"
+                          : "No matching record"}
+                  </option>
+                  {exchangeGivers.map((r) => (
+                    <option key={r.id} value={r.id}>{r.label}</option>
+                  ))}
+                </select>
+                {toBranchId && !exchangeGiversLoading && exchangeGivers.length === 0 && (
+                  <span className="mt-1 block text-xs font-semibold text-red-600">
+                    {toBranch?.name || "The destination branch"} has no matching {exchangeItemLabel.toLowerCase()} to send back.
+                  </span>
+                )}
+              </label>
+              <label className="block">
+                <span className={modalLabelClass}>
+                  {exchangeItemLabel} To{fromBranch ? ` (${fromBranch.name})` : ""}
+                </span>
+                <select
+                  value={fromExchangeId}
+                  onChange={(e) => setFromExchangeId(e.target.value)}
+                  disabled={!fromBranchId || exchangeReceiversLoading}
+                  className={!fromBranchId || exchangeReceiversLoading ? modalDisabledFieldClass : modalFieldClass}
+                  required
+                >
+                  <option value="">{exchangeReceiversLoading ? "Loading…" : "Select where they go"}</option>
+                  {exchangeReceiverChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>{choice.label}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {chosenGiver && quantityValid && !exchangeStockValid && (
+              <p className="text-xs font-semibold text-red-600">
+                Only {giverStock} {exchangeItemLabel.toLowerCase()} in the selected {toBranch?.name || "destination"} record.
+              </p>
+            )}
+          </div>
+        )}
+
         <label className="block">
           <span className={modalLabelClass}>Quantity to transfer</span>
           <input
@@ -430,7 +592,6 @@ export default function TransferStockModal({
             </div>
           </div>
         )}
-
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={modalSecondaryButtonClass}>
             Cancel
